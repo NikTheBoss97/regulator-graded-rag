@@ -87,6 +87,16 @@ reciprocal rank fusion's constant 10, 30, 60 or 100; the reranking depth 10, 20,
 - Small true gains will often read as inconclusive, since the detectable difference is 6
   to 11 points of recall@10.
 
+## Amendments
+
+- 2026-11-26: A tuned run's record also keeps each grid value's recall@10 on every
+  answerable question, in grid order (the owner's choice), so its folds' choices and the
+  value chosen on all of dev can be dealt again from the record alone. No other
+  committed run holds a reranker's lists, so without them the reranking depths could
+  only be checked by running again on the GPU. E4's and E5's records, made before this,
+  keep the choices only; their stages equal committed runs, from which a review rebuilt
+  every fused list exactly.
+
 ## References
 
 - Mark D. Smucker, James Allan and Ben Carterette, [A Comparison of Statistical Significance Tests for Information Retrieval Evaluation](https://doi.org/10.1145/1321440.1321528) (CIKM, 2007).
