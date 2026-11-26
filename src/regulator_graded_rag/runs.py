@@ -12,9 +12,10 @@ contents of its first run, so a config changed since a run under its name is ref
 (ADR-0023). A config with a grid is tuned by cross-validation (ADR-0024): every grid
 value searches every answerable item, through the cache, and is scored; each fold then
 gets the value chosen on the other folds, and the run holds each item's hits under its
-fold's value. Its run file adds the setting, the grid, the fold seed, each fold's value
-and the value chosen on all of dev. A stopped tuned run starts again; it does not
-resume.
+fold's value. Its run file adds the setting, the grid, the fold seed, each fold's value,
+the value chosen on all of dev, and each grid value's recall@10 on every answerable
+question, so the choices can be dealt again from the record alone. A stopped tuned run
+starts again; it does not resume.
 
 A run is one folder, eval/runs/<YYYY-MM-DD>-<retriever>-<split>-<n>/:
 - run.json, the run file: the commit, its tree and whether tracked files had uncommitted
@@ -388,7 +389,8 @@ def run_tuned(
     searches and scores every answerable item; each fold gets the value chosen on the
     other folds; and every item, unanswerable ones included, is searched by its fold's
     value. The run file adds the tuning: the setting, the grid, the seed, each fold's
-    value and the value chosen on all of dev."""
+    value, the value chosen on all of dev, and each grid value's recall@10 on every
+    answerable item, from which the choices can be dealt again."""
     if config.tuned is None or config.cv is None:
         raise ConfigError(f"{config.path} has no grid to tune")
     if head.get("split") != "dev":
@@ -414,6 +416,9 @@ def run_tuned(
         "seed": config.cv.seed,
         "folds": {str(fold): value for fold, value in chosen.items()},
         "all_dev": all_dev,
+        "scores": [
+            {"value": value, "recall10": recall} for value, recall in scores.items()
+        ],
     }
     return run_retrieval(
         retrievers[all_dev],

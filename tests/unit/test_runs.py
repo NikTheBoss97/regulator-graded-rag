@@ -26,7 +26,7 @@ from regulator_graded_rag.runs import (
     run_tuned,
     score_run,
 )
-from regulator_graded_rag.tuning import assign_folds
+from regulator_graded_rag.tuning import assign_folds, choose
 
 BASELINE = Path("eval/configs/bm25.toml")
 
@@ -549,9 +549,32 @@ def test_a_tuned_run_records_its_folds_and_final_value(tmp_path: Path) -> None:
         "folds": {"0": 10.0, "1": 60.0},
         "all_dev": 60.0,
     }
-    assert run["tuning"] == expected
+    tuning = run["tuning"]
+    assert isinstance(tuning, dict)
+    assert {key: tuning[key] for key in expected} == expected
     saved = json.loads((tmp_path / "r" / "run.json").read_text(encoding="utf-8"))
-    assert saved["tuning"] == expected and saved["status"] == "complete"
+    assert saved["tuning"] == tuning and saved["status"] == "complete"
+
+
+def test_a_tuned_runs_choices_can_be_dealt_again_from_its_record(
+    tmp_path: Path,
+) -> None:
+    # Each grid value's recall@10 on every answerable question is kept, in grid order,
+    # so the folds' choices and the all-dev value follow from the record alone, as no
+    # other committed run holds a reranker's lists.
+    tuned_run(tmp_path)
+    saved = json.loads((tmp_path / "r" / "run.json").read_text(encoding="utf-8"))
+    tuning = saved["tuning"]
+    assert [entry["value"] for entry in tuning["scores"]] == tuning["grid"]
+    answerable = {i.id for i in TUNED_ITEMS if i.answerable}
+    assert all(set(entry["recall10"]) == answerable for entry in tuning["scores"])
+    scores = {entry["value"]: entry["recall10"] for entry in tuning["scores"]}
+    folds = len(tuning["folds"])
+    chosen, all_dev = choose(
+        scores, assign_folds(TUNED_ITEMS, tuning["seed"], folds), folds
+    )
+    assert {str(fold): value for fold, value in chosen.items()} == tuning["folds"]
+    assert all_dev == tuning["all_dev"]
 
 
 def test_a_tuned_run_starts_again_rather_than_resume(
