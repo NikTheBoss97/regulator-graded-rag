@@ -182,9 +182,14 @@ class CrossEncoderScorer:
         return _runtime(self._model)
 
     def score(self, question: str, passages: Sequence[str]) -> list[float]:
+        """Raw scores: a one-label model's default sigmoid would round every logit
+        above about 17 to 1.0 in float32 and tie the passages it is surest of."""
+        import torch
+
         scores = self._model.predict(
             [(question, passage) for passage in passages],
             show_progress_bar=False,
             convert_to_numpy=True,
+            activation_fn=torch.nn.Identity(),
         )
         return [float(score) for score in scores]
