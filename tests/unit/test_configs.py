@@ -169,3 +169,14 @@ def test_a_grid_with_a_repeated_value_is_refused(tmp_path: Path, grid: str) -> N
     # the run's recorded grid would differ from the file's (ADR-0023).
     with pytest.raises(ConfigError, match="repeats"):
         load_config(write(tmp_path, "hybrid", BM25 + DENSE + grid + CV))
+
+
+def test_a_reranker_states_its_precision_or_runs_in_float32(tmp_path: Path) -> None:
+    # As a dense stage does (ADR-0009): a model stored in 16 bits would otherwise run
+    # in them, and the record would not show it.
+    plain = load_config(write(tmp_path, "plain", BM25 + RERANK)).rerank
+    assert plain is not None and plain.dtype == "float32"
+    half = load_config(write(tmp_path, "half", BM25 + RERANK + 'dtype = "bfloat16"\n'))
+    assert half.rerank is not None and half.rerank.dtype == "bfloat16"
+    with pytest.raises(ConfigError, match="dtype must be"):
+        load_config(write(tmp_path, "bad", BM25 + RERANK + 'dtype = "int8"\n'))

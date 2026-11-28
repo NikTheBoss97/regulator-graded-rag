@@ -12,8 +12,8 @@ new config with a new name.
 A config runs exactly as written or not at all. Each table may hold only the keys its
 kind uses, so a misspelt key is refused rather than left out; a dense stage states its
 query prompt, "" for a model without one; and a value out of its range is refused
-rather than rounded or capped. A dense stage's dtype, the precision its model runs in,
-is float32 unless the config states float16 or bfloat16 (ADR-0009).
+rather than rounded or capped. A dense stage's or a reranker's dtype, the precision its
+model runs in, is float32 unless the config states float16 or bfloat16 (ADR-0009).
 """
 
 import hashlib
@@ -42,7 +42,15 @@ _KEYS = {
     },
     "rrf": {"method", "k"},
     "weighted": {"method", "alpha"},
-    "rerank": {"model", "revision", "weights_sha256", "depth", "max_length", "loader"},
+    "rerank": {
+        "model",
+        "revision",
+        "weights_sha256",
+        "depth",
+        "max_length",
+        "loader",
+        "dtype",
+    },
     "cv": {"folds", "seed"},
 }
 
@@ -81,6 +89,7 @@ class RerankStage:
     depths: tuple[int, ...]
     max_length: int
     loader: str
+    dtype: str = "float32"
 
 
 @dataclass(frozen=True)
@@ -246,6 +255,11 @@ def load_config(path: Path) -> Config:
             )
         if len(set(depths)) != len(depths):
             raise ConfigError(f"{where} rerank: depth repeats a value")
+        dtype = table.get("dtype", "float32")
+        if dtype not in DTYPES:
+            raise ConfigError(
+                f"{where} rerank: dtype must be one of {', '.join(DTYPES)}"
+            )
         rerank = RerankStage(
             model,
             revision,
@@ -253,6 +267,7 @@ def load_config(path: Path) -> Config:
             depths,
             _number(table, "max_length", f"{where} rerank"),
             loader,
+            dtype,
         )
     cv = None
     if "cv" in data:
