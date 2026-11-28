@@ -81,6 +81,7 @@ def stub_libraries(
         __version__="2.14.1",
         version=types.SimpleNamespace(cuda="12.6"),
         cuda=types.SimpleNamespace(get_device_name=lambda device: "A GPU"),
+        nn=types.SimpleNamespace(Identity=lambda: "identity"),
     )
     monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
     monkeypatch.setitem(sys.modules, "sentence_transformers", library)
@@ -208,6 +209,25 @@ def test_the_scorer_reads_each_passage_with_the_question(
     assert scorer.score("Is it?", ["ab", "abcd"]) == [2.0, 4.0]
     assert calls[-1][:2] == ("predict", [("Is it?", "ab"), ("Is it?", "abcd")])
     assert scorer.runtime() == {"gpu": "A GPU", "torch": "2.14.1", "cuda": "12.6"}
+
+
+def test_the_scorer_asks_for_raw_scores(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A one-label cross-encoder applies a sigmoid by default, which in float32 rounds
+    # every logit above about 17 to exactly 1.0: confident passages would tie and keep
+    # the first stage's order. The identity leaves the logits, in the same order.
+    calls = stub_libraries(monkeypatch, tmp_path)
+    CrossEncoderScorer(reranker(PINNED)).score("Is it?", ["ab"])
+    assert calls[-1] == (
+        "predict",
+        [("Is it?", "ab")],
+        {
+            "show_progress_bar": False,
+            "convert_to_numpy": True,
+            "activation_fn": "identity",
+        },
+    )
 
 
 def test_a_scorers_weights_are_downloaded_only_when_asked(
