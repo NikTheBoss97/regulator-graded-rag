@@ -1,5 +1,5 @@
 # Author: Nicola Antonello
-"""The local models behind the dense stage (ADR-0009).
+"""The local models behind the dense and rerank stages (ADR-0009).
 
 They come from the models dependency group, which CI never installs, so torch,
 sentence-transformers and huggingface_hub are imported only inside the functions that
@@ -12,8 +12,9 @@ by default only the local cache is read, and missing weights are refused.
 import hashlib
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
-from regulator_graded_rag.configs import DenseStage
+from regulator_graded_rag.configs import ConfigError, DenseStage, RerankStage
 
 
 class WeightsMismatch(RuntimeError):
@@ -48,8 +49,8 @@ def verified_file(
 
     if offline and cached_file(repo, revision, filename) is None:
         raise WeightsMissing(
-            f"{repo}/{filename} at {revision} is not downloaded: run the embed command"
-            " with --download"
+            f"{repo}/{filename} at {revision} is not downloaded: run the embed or run"
+            " command with --download"
         )
     found = hf_hub_download(
         repo_id=repo, filename=filename, revision=revision, local_files_only=offline
@@ -64,6 +65,29 @@ def cached_file(repo: str, revision: str, filename: str) -> Path | None:
 
     found = try_to_load_from_cache(repo_id=repo, filename=filename, revision=revision)
     return Path(found) if isinstance(found, str) else None
+
+
+def _require_precision(model: Any, name: str, dtype: str) -> None:
+    """Refused unless the loaded model runs in the config's dtype. The run record names
+    the config's dtype, so a library that ignored it would leave a record that is
+    wrong; torch names a dtype "torch.float32"."""
+    loaded = str(model.dtype).removeprefix("torch.")
+    if loaded != dtype:
+        raise WeightsMismatch(f"{name} loaded in {loaded}, not the config's {dtype}")
+
+
+def _runtime(model: Any) -> dict[str, str]:
+    """The device the model runs on, by name for a CUDA GPU and by type otherwise
+    ("mps" for Apple's GPU, "cpu"), and torch's and CUDA's versions."""
+    import torch
+
+    device = model.device
+    gpu = torch.cuda.get_device_name(device) if device.type == "cuda" else device.type
+    return {
+        "gpu": str(gpu),
+        "torch": str(torch.__version__),
+        "cuda": str(torch.version.cuda or "none"),
+    }
 
 
 class SentenceTransformerEncoder:
@@ -88,30 +112,13 @@ class SentenceTransformerEncoder:
             local_files_only=offline,
             model_kwargs={"use_safetensors": True, "dtype": stage.dtype},
         )
-        # The run record names the config's dtype, so a library that ignored it would
-        # leave a record that is wrong; torch names a dtype "torch.float32".
-        loaded = str(self._model.dtype).removeprefix("torch.")
-        if loaded != stage.dtype:
-            raise WeightsMismatch(
-                f"{stage.model} loaded in {loaded}, not the config's {stage.dtype}"
-            )
+        _require_precision(self._model, stage.model, stage.dtype)
         self._model.max_seq_length = stage.max_length
         self.dim = int(self._model.get_embedding_dimension())
 
     def runtime(self) -> dict[str, str]:
-        """The device the model runs on, by name for a CUDA GPU and by type otherwise
-        ("mps" for Apple's GPU, "cpu"), and torch's and CUDA's versions."""
-        import torch
-
-        device = self._model.device
-        gpu = (
-            torch.cuda.get_device_name(device) if device.type == "cuda" else device.type
-        )
-        return {
-            "gpu": str(gpu),
-            "torch": str(torch.__version__),
-            "cuda": str(torch.version.cuda or "none"),
-        }
+        """The device the model runs on, and torch's and CUDA's versions."""
+        return _runtime(self._model)
 
     def _encode(self, texts: Sequence[str], prompt: str) -> list[list[float]]:
         vectors = self._model.encode(
@@ -136,3 +143,48 @@ class SentenceTransformerEncoder:
         )
         limit = self._model.max_seq_length
         return sum(len(ids) > limit for ids in tokenized["input_ids"])
+
+
+class CrossEncoderScorer:
+    """A rerank stage's model through sentence-transformers' CrossEncoder, in the
+    precision its config states, which is checked once the model is loaded. It scores
+    each passage read together with the question, a pair longer than the stage's
+    max_length cut to it. A causal language model such as Qwen3-Reranker scores by the
+    logit of "yes" minus that of "no", as its own sentence-transformers files set up."""
+
+    def __init__(self, stage: RerankStage, *, offline: bool = True) -> None:
+        if stage.loader != "cross-encoder":
+            raise ConfigError(
+                f"{stage.model}: only the cross-encoder loader is built, since every"
+                " pinned reranker loads through sentence-transformers' CrossEncoder"
+            )
+        verified_file(
+            stage.model,
+            stage.revision,
+            "model.safetensors",
+            stage.weights_sha256,
+            offline=offline,
+        )
+        from sentence_transformers import CrossEncoder
+
+        self._model = CrossEncoder(
+            stage.model,
+            revision=stage.revision,
+            trust_remote_code=False,
+            local_files_only=offline,
+            max_length=stage.max_length,
+            model_kwargs={"use_safetensors": True, "dtype": stage.dtype},
+        )
+        _require_precision(self._model, stage.model, stage.dtype)
+
+    def runtime(self) -> dict[str, str]:
+        """The device the model runs on, and torch's and CUDA's versions."""
+        return _runtime(self._model)
+
+    def score(self, question: str, passages: Sequence[str]) -> list[float]:
+        scores = self._model.predict(
+            [(question, passage) for passage in passages],
+            show_progress_bar=False,
+            convert_to_numpy=True,
+        )
+        return [float(score) for score in scores]

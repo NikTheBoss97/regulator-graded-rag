@@ -2,8 +2,9 @@
 from typing import Any
 
 import psycopg
+import pytest
 
-from regulator_graded_rag.index import build_index, indexed_version
+from regulator_graded_rag.index import build_index, indexed_version, passage_texts
 from regulator_graded_rag.manifest import Manifest
 from regulator_graded_rag.review import Record
 
@@ -86,3 +87,17 @@ def test_terms_are_counted_from_their_positions(db: Conn) -> None:
         assert one(db, "SELECT length FROM rgr_test_counts.lengths") == (3,)
     finally:
         db.execute("DROP SCHEMA rgr_test_counts CASCADE")
+
+
+def test_passage_texts_come_in_the_order_asked(db: Conn, test_index: str) -> None:
+    # A reranker reads each passage's text with the question, so a text out of place
+    # would score one passage for another.
+    rows = db.execute(
+        f"SELECT id, text FROM {test_index}.passages ORDER BY ordinal LIMIT 3"
+    ).fetchall()
+    asked = list(reversed(rows))
+    assert passage_texts(db, [row[0] for row in asked], schema=test_index) == [
+        row[1] for row in asked
+    ]
+    with pytest.raises(ValueError, match="not in the index"):
+        passage_texts(db, ["999.999:1"], schema=test_index)

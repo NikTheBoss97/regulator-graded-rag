@@ -19,7 +19,9 @@ stage, BM25 or dense, or two fused by RRF or a weighted sum; the fusion's own en
 sit under a key made of its settings and both stages' keys, and a fused answer reports
 the seconds of all three steps. settings() names what a dense stage's answers depend on
 beyond its config (RECORDED): its vectors' SHA-256, dtype and count of cut passages, and
-the device, torch and CUDA it ran on. Reranking comes with its own experiments.
+the device, torch and CUDA it ran on. A reranker then scores the top passages once per
+question, under a key made of its settings without the depth, its device, the key of
+the stage it reads and the code, so every depth reorders from one scoring pass.
 """
 
 import hashlib
@@ -36,8 +38,9 @@ from regulator_graded_rag.configs import Bm25Stage, Config, ConfigError, DenseSt
 from regulator_graded_rag.dense import Dense
 from regulator_graded_rag.embeddings import Encoder, model_key
 from regulator_graded_rag.fusion import rrf, weighted
-from regulator_graded_rag.index import SCHEMA
+from regulator_graded_rag.index import SCHEMA, passage_texts
 from regulator_graded_rag.metrics import DEPTH
+from regulator_graded_rag.rerank import Scorer, rerank
 
 PACKAGE = Path(__file__).resolve().parent
 LOCK = PACKAGE.parents[1] / "uv.lock"
@@ -73,6 +76,8 @@ class Pipeline:
         cache: StageCache,
         code: str,
         clock: Callable[[], float] = time.perf_counter,
+        scorer: Scorer | None = None,
+        texts: Callable[[Sequence[str]], list[str]] | None = None,
     ) -> None:
         self.name = config.name
         self._config = config
@@ -123,12 +128,42 @@ class Pipeline:
                     "code": code,
                 }
             )
+        self._scorer = scorer
+        self._texts = texts
+        self._rerank_key: str | None = None
+        if config.rerank is not None:
+            if len(config.rerank.depths) != 1:
+                raise ConfigError(
+                    f"{config.path} tunes {config.tuned}: use one of its values"
+                )
+            if scorer is None or texts is None:
+                raise ConfigError(
+                    f"{config.path}: a reranker needs its scorer and the passages' texts"
+                )
+            runtime = dict(scorer.runtime())
+            # The depth only reorders, so every depth shares one scoring pass.
+            reranker = {
+                key: value
+                for key, value in asdict(config.rerank).items()
+                if key != "depths"
+            }
+            self._rerank_key = stage_key(
+                {
+                    "stage": "RerankStage",
+                    "settings": reranker,
+                    "data": runtime,
+                    "upstream": [self._fusion_key or self._first[0][0]],
+                    "corpus_version": corpus_version,
+                    "code": code,
+                }
+            )
+            self._identities.append({"dtype": config.rerank.dtype, **runtime})
 
     def settings(self) -> dict[str, str | float]:
-        """The config by path and SHA-256, and for a dense stage the parts of its
-        identity a run record names (RECORDED): the exact embeddings it searched, their
-        precision, how many passages were cut, and the GPU and libraries that embedded
-        the questions."""
+        """The config by path and SHA-256, and the parts of a dense stage's or a
+        reranker's identity a run record names (RECORDED): the exact embeddings it
+        searched, their precision, how many passages were cut, and the GPU and libraries
+        that ran the models."""
         found: dict[str, str | float] = {
             "config_file": self._config.path,
             "config_sha256": self._config.sha256,
@@ -164,19 +199,47 @@ class Pipeline:
         if k > DEPTH:
             raise ValueError(f"each stage keeps its top {DEPTH} passages, not {k}")
         entries = [self._cached(key, stage, question) for key, stage in self._first]
-        if self._fusion_key is None:
-            self._seconds = entries[0].seconds
-            return entries[0].hits[:k]
-        fused = self._cache.get(self._fusion_key, question)
-        if fused is None:
+        seconds = [entry.seconds for entry in entries]
+        hits = list(entries[0].hits)
+        if self._fusion_key is not None:
+            fused = self._cache.get(self._fusion_key, question)
+            if fused is None:
+                start = self._clock()
+                fused_hits = self._fuse([entry.hits for entry in entries])
+                fused = Entry(fused_hits, self._clock() - start)
+                self._cache.put(self._fusion_key, question, fused.hits, fused.seconds)
+            seconds.append(fused.seconds)
+            hits = list(fused.hits)
+        if self._rerank_key is not None:
+            hits, took = self._reranked(self._rerank_key, question, hits)
+            seconds.append(took)
+        self._seconds = math.fsum(seconds)
+        return hits[:k]
+
+    def _reranked(
+        self, key: str, question: str, hits: list[Hit]
+    ) -> tuple[list[Hit], float]:
+        """The hits reordered by the reranker at the config's depth, and the seconds
+        its scoring pass took, which the cache keeps once for every depth."""
+        rerank_stage = self._config.rerank
+        assert rerank_stage is not None
+        assert self._scorer is not None and self._texts is not None
+        scored = self._cache.get(key, question)
+        if scored is None:
             start = self._clock()
-            hits = self._fuse([entry.hits for entry in entries])
-            fused = Entry(hits, self._clock() - start)
-            self._cache.put(self._fusion_key, question, fused.hits, fused.seconds)
-        self._seconds = math.fsum(
-            [*(entry.seconds for entry in entries), fused.seconds]
-        )
-        return fused.hits[:k]
+            texts = self._texts([hit.passage_id for hit in hits])
+            scores = self._scorer.score(question, texts)
+            pairs = zip(hits, scores, strict=True)
+            scored_hits = [Hit(hit.passage_id, score) for hit, score in pairs]
+            scored = Entry(scored_hits, self._clock() - start)
+            self._cache.put(key, question, scored.hits, scored.seconds)
+        if [hit.passage_id for hit in scored.hits] != [hit.passage_id for hit in hits]:
+            raise ValueError(
+                f"the cached scores for {question!r} name other passages than the"
+                " first stage's"
+            )
+        found = rerank(hits, [hit.score for hit in scored.hits], rerank_stage.depths[0])
+        return found, scored.seconds
 
     def compute_seconds(self) -> float:
         """The seconds the last search's stages took to compute its answer, whether it
@@ -192,16 +255,25 @@ def build(
     cache: StageCache,
     schema: str = SCHEMA,
     encoders: Mapping[str, Encoder] | None = None,
+    scorers: Mapping[str, Scorer] | None = None,
 ) -> Pipeline:
-    """The pipeline for a fixed config, with each dense stage's encoder found by
-    model_key(model, revision); refused with ConfigError for a grid, a missing encoder,
-    or a reranker, which comes with its own experiments."""
+    """The pipeline for a fixed config, with each dense stage's encoder and the
+    reranker's scorer found by model_key(model, revision); refused with ConfigError for
+    a grid or a missing encoder or scorer."""
     if config.tuned is not None:
         raise ConfigError(
             f"{config.path} tunes {config.tuned}: build a pipeline for one of its values"
         )
+    scorer = None
     if config.rerank is not None:
-        raise ConfigError(f"{config.path}: reranking comes with its own experiments")
+        scorer = (scorers or {}).get(
+            model_key(config.rerank.model, config.rerank.revision)
+        )
+        if scorer is None:
+            raise ConfigError(
+                f"{config.path}: no scorer for {config.rerank.model} at"
+                f" {config.rerank.revision}"
+            )
     first: list[Stage] = []
     for stage in config.first:
         if isinstance(stage, Bm25Stage):
@@ -229,10 +301,16 @@ def build(
                 index_schema=schema,
             )
         )
+
+    def texts(ids: Sequence[str]) -> list[str]:
+        return passage_texts(conn, ids, schema)
+
     return Pipeline(
         config,
         first,
         corpus_version=corpus_version,
         cache=cache,
         code=code_digest(),
+        scorer=scorer,
+        texts=texts if scorer is not None else None,
     )

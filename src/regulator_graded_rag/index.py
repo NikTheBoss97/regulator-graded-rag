@@ -156,6 +156,18 @@ def indexed_version(conn: Conn, schema: str = SCHEMA) -> str | None:
     return None if label is None else label[0]
 
 
+def passage_texts(conn: Conn, ids: Sequence[str], schema: str = SCHEMA) -> list[str]:
+    """The passages' texts in the order of their IDs, as a reranker reads them; refused
+    when an ID is not in the index, since a missing text would shift the others."""
+    query = sql.SQL("SELECT id, text FROM {s}.passages WHERE id = ANY(%s)")
+    rows = conn.execute(query.format(s=sql.Identifier(schema)), (list(ids),)).fetchall()
+    found: dict[str, str] = dict(rows)
+    missing = [passage for passage in ids if passage not in found]
+    if missing:
+        raise ValueError(f"{', '.join(missing)} not in the index")
+    return [found[passage] for passage in ids]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m regulator_graded_rag.index",
