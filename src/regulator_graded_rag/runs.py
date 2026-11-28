@@ -2,8 +2,10 @@
 """Retrieval runs over a gold split, kept as run records (ADR-0012, ADR-0014).
 
 Usage: python -m regulator_graded_rag.run --split {dev,heldout} [--config PATH]
-[--gold PATH] [--k1 F] [--b F] [--resume NAME] [--runs DIR] [--heldout-by-owner], from
-the repository root, with DATABASE_URL set as in .env.example.
+[--gold PATH] [--k1 F] [--b F] [--resume NAME] [--download] [--runs DIR]
+[--heldout-by-owner], from the repository root, with DATABASE_URL set as in
+.env.example. A config's models load from the local cache; --download fetches weights
+that are missing, checked against the config's SHA-256 either way.
 
 --config runs an experiment config through the pipeline, which caches stage outputs in
 .cache/pipeline/<split>, and the run is named after the config. Without it the command
@@ -69,6 +71,7 @@ from regulator_graded_rag.metrics import (
     summarize,
 )
 from regulator_graded_rag.models import (
+    CrossEncoderScorer,
     SentenceTransformerEncoder,
     WeightsMismatch,
     WeightsMissing,
@@ -492,6 +495,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--k1", type=float, help=f"without a config (default {K1})")
     parser.add_argument("--b", type=float, help=f"without a config (default {B})")
     parser.add_argument("--resume", metavar="NAME", help="resume the stopped run NAME")
+    parser.add_argument(
+        "--download",
+        action="store_true",
+        help="download a config's model weights when they are not cached",
+    )
     parser.add_argument("--runs", type=Path, default=RUNS)
     parser.add_argument(
         "--heldout-by-owner",
@@ -573,13 +581,24 @@ def main(argv: Sequence[str] | None = None) -> int:
                 retriever = BM25(conn, corpus_version=corpus_version, k1=k1, b=b)
             else:
                 cache = StageCache(cache_root(args.split))
+                offline = not args.download
                 encoders = {
                     model_key(stage.model, stage.revision): SentenceTransformerEncoder(
-                        stage
+                        stage, offline=offline
                     )
                     for stage in config.first
                     if isinstance(stage, DenseStage)
                 }
+                reranker = config.rerank
+                scorers = (
+                    {}
+                    if reranker is None
+                    else {
+                        model_key(reranker.model, reranker.revision): (
+                            CrossEncoderScorer(reranker, offline=offline)
+                        )
+                    }
+                )
 
                 def built(fixed_config: Config) -> Retriever:
                     return build(
@@ -588,6 +607,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         corpus_version=corpus_version,
                         cache=cache,
                         encoders=encoders,
+                        scorers=scorers,
                     )
 
                 if config.tuned is None:

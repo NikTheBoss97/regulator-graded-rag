@@ -1,7 +1,7 @@
 # Author: Nicola Antonello
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -11,7 +11,13 @@ import pytest
 from regulator_graded_rag import pipeline as pipeline_module
 from regulator_graded_rag.bm25 import Conn, Hit
 from regulator_graded_rag.cache import StageCache
-from regulator_graded_rag.configs import Bm25Stage, Config, ConfigError, load_config
+from regulator_graded_rag.configs import (
+    Bm25Stage,
+    Config,
+    ConfigError,
+    fixed,
+    load_config,
+)
 from regulator_graded_rag.embeddings import Encoder, model_key
 from regulator_graded_rag.fusion import rrf, weighted
 from regulator_graded_rag.metrics import DEPTH
@@ -46,6 +52,28 @@ DENSE_TOML = (
     f'weights_sha256 = "{"a" * 64}"\nquery_prompt = ""\nmax_length = 512\n'
 )
 RRF = '[fusion]\nmethod = "rrf"\nk = 60\n'
+RERANK = (
+    '[rerank]\nmodel = "m2"\nrevision = "r2"\n'
+    f'weights_sha256 = "{"b" * 64}"\nmax_length = 512\n'
+)
+CV = '[cv]\nfolds = 5\nseed = "s"\n'
+
+
+class FakeScorer:
+    """Stands in for a cross-encoder: it scores each passage by its ID's position in
+    `order`, best first, and counts the scoring passes it is asked for."""
+
+    def __init__(self, order: list[str], device: str = "A GPU") -> None:
+        self.calls: list[tuple[str, list[str]]] = []
+        self.order = order
+        self.device = device
+
+    def runtime(self) -> dict[str, str]:
+        return {"gpu": self.device, "torch": "2.14.1", "cuda": "12.6"}
+
+    def score(self, question: str, passages: Sequence[str]) -> list[float]:
+        self.calls.append((question, list(passages)))
+        return [float(len(self.order) - self.order.index(p)) for p in passages]
 
 
 class FakeDense:
@@ -209,10 +237,8 @@ def test_build_keys_its_stage_by_the_code_digest(
         # Reranking comes with its own experiments.
         (
             "reranked",
-            BM25_TOML
-            + '[rerank]\nmodel = "m2"\nrevision = "r2"\n'
-            + f'weights_sha256 = "{"b" * 64}"\ndepth = 20\nmax_length = 512\n',
-            "reranking comes with its own experiments",
+            BM25_TOML + RERANK + "depth = 20\n",
+            "no scorer for m2",
         ),
         # A dense stage cannot search without its model.
         ("dense", DENSE_TOML, "no encoder"),
@@ -343,3 +369,91 @@ def test_a_search_deeper_than_the_stages_is_refused(tmp_path: Path) -> None:
     # Every stage keeps its top DEPTH, so a deeper search would quietly come up short.
     with pytest.raises(ValueError, match=str(DEPTH)):
         pipeline(tmp_path, FakeBm25()).search("Is it?", DEPTH + 1)
+
+
+def reranked(
+    tmp_path: Path,
+    config: Config,
+    scorer: FakeScorer,
+    bm25: FakeBm25 | None = None,
+    clock: Callable[[], float] = time.perf_counter,
+) -> Pipeline:
+    return Pipeline(
+        config,
+        [bm25 or FakeBm25()],
+        corpus_version=CORPUS,
+        cache=StageCache(tmp_path / "cache"),
+        code=CODE,
+        clock=clock,
+        scorer=scorer,
+        texts=lambda ids: [f"text of {passage}" for passage in ids],
+    )
+
+
+# The scorer ranks BM25's last passage first and its first last.
+REVERSED = [f"text of {hit.passage_id}" for hit in reversed(HITS)]
+
+
+def test_a_reranked_config_reorders_by_the_scorer(tmp_path: Path) -> None:
+    config = config_file(tmp_path, "reranked", BM25_TOML + RERANK + "depth = 2\n")
+    scorer = FakeScorer(REVERSED)
+    found = reranked(tmp_path, config, scorer).search("Is it?", DEPTH)
+    # The top 2 are reordered by the scorer; the third keeps its place.
+    assert [hit.passage_id for hit in found] == ["172.101:9", "171.1:1", "173.185:3"]
+    assert scorer.calls == [("Is it?", [f"text of {hit.passage_id}" for hit in HITS])]
+
+
+def test_every_depth_reuses_one_scoring_pass(tmp_path: Path) -> None:
+    body = BM25_TOML + RERANK + "depth = [10, 20, 30, 50]\n" + CV
+    grid = config_file(tmp_path, "grid", body)
+    scorer = FakeScorer(REVERSED)
+    for depth in (10, 20, 30, 50):
+        reranked(tmp_path, fixed(grid, depth), scorer).search("Is it?", DEPTH)
+    # One pass scores the first stage's top passages; every depth reorders from it.
+    assert len(scorer.calls) == 1
+
+
+def test_the_scores_are_cached_under_the_first_stages_key(tmp_path: Path) -> None:
+    config = config_file(tmp_path, "reranked", BM25_TOML + RERANK + "depth = 2\n")
+    scorer = FakeScorer(REVERSED)
+    reranked(tmp_path, config, scorer).search("Is it?", DEPTH)
+    reranked(tmp_path, config, scorer).search("Is it?", DEPTH)
+    assert len(scorer.calls) == 1
+    # A rebuilt index may rank other passages first, so they are scored again.
+    reranked(tmp_path, config, scorer, FakeBm25(built="2")).search("Is it?", DEPTH)
+    assert len(scorer.calls) == 2
+    # So are they on another device, whose scores may differ in the last digits.
+    other = FakeScorer(REVERSED, device="cpu")
+    reranked(tmp_path, config, other).search("Is it?", DEPTH)
+    assert len(other.calls) == 1
+
+
+def test_a_reranked_answer_reports_the_seconds_of_all_its_stages(
+    tmp_path: Path,
+) -> None:
+    config = config_file(tmp_path, "reranked", BM25_TOML + RERANK + "depth = 2\n")
+    # BM25 takes 1 s and the scoring pass 2 s.
+    first = reranked(tmp_path, config, FakeScorer(REVERSED), clock=ticks(0, 1, 1, 3))
+    first.search("Is it?", 3)
+    assert first.compute_seconds() == 3.0
+    cached = reranked(tmp_path, config, FakeScorer(REVERSED), clock=ticks())
+    cached.search("Is it?", 3)
+    assert cached.compute_seconds() == 3.0
+
+
+def test_the_record_names_the_rerankers_precision_and_device(tmp_path: Path) -> None:
+    config = config_file(
+        tmp_path, "reranked", BM25_TOML + RERANK + 'depth = 2\ndtype = "bfloat16"\n'
+    )
+    settings = reranked(tmp_path, config, FakeScorer(REVERSED)).settings()
+    assert (settings["dtype"], settings["gpu"], settings["cuda"]) == (
+        "bfloat16",
+        "A GPU",
+        "12.6",
+    )
+
+
+def test_a_reranker_needs_its_scorer(tmp_path: Path) -> None:
+    config = config_file(tmp_path, "reranked", BM25_TOML + RERANK + "depth = 2\n")
+    with pytest.raises(ConfigError, match="scorer"):
+        pipeline(tmp_path, FakeBm25(), config=config)
