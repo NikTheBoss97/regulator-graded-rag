@@ -1,0 +1,27 @@
+# Author: Nicola Antonello
+# E8: BM25's top 50 reranked by Qwen3-Reranker-0.6B, the depth chosen by 5-fold
+# cross-validation on dev from the grid ADR-0024 fixed before any run. BM25 is the
+# current baseline's first stage, since no dense model or hybrid was adopted. The model
+# loads as a cross-encoder through its own sentence-transformers files, which score by
+# the logits of "yes" and "no" with the model's chat template; it runs in float32,
+# though its weights are stored in bfloat16. A config that produced a committed run is
+# never edited (ADR-0023).
+name = "rerank-qwen3-bm25"
+
+[[first_stage]]
+kind = "bm25"
+k1 = 1.2
+b = 0.75
+
+[rerank]
+model = "Qwen/Qwen3-Reranker-0.6B"
+revision = "e61197ed45024b0ed8a2d74b80b4d909f1255473"
+weights_sha256 = "27cd75a405b9c1b46b59abfd88aaa209e6fed2a1972cde9b70e7659537c5e65b"
+depth = [10, 20, 30, 50]
+max_length = 8192
+loader = "cross-encoder"
+dtype = "float32"
+
+[cv]
+folds = 5
+seed = "phase-3-folds-2026-11-25"
