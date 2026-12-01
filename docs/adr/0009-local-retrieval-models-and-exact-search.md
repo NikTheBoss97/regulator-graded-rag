@@ -116,6 +116,18 @@ candidates:
   and refuses a mismatch, so the record's dtype is the one the model ran in, not only
   the one asked for. The record names the device by its name for a CUDA GPU and by its
   type otherwise, such as "mps" for Apple's GPU.
+- 2026-12-01: The rerankers as E6 to E8 ran them.
+  - A rerank stage states its precision as a dense stage does, float32 unless its config
+    says otherwise, and the scorer refuses a model loaded in another. Qwen3-Reranker-0.6B
+    stores its weights in bfloat16 and ran in float32; the other two store float32.
+  - Each loads through sentence-transformers' CrossEncoder; Qwen3-Reranker through its
+    own sentence-transformers files, which score by the logit of "yes" minus that of
+    "no" after its chat template and the instruction they store, `Given a web search
+    query, retrieve relevant passages that answer the query`.
+  - The scorer asks every model for its raw score. bge-reranker-v2-m3's configuration
+    applies a sigmoid, which in float32 rounds every logit above about 17 to 1.0 and
+    would tie the passages it is surest of; the raw score ranks them the same way
+    otherwise.
 
 ## References
 
