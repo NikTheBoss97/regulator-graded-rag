@@ -59,6 +59,8 @@ compliance or legal advice.
 | [2026-11-26-hybrid-weighted-qwen3-embedding-dev-1](eval/runs/2026-11-26-hybrid-weighted-qwen3-embedding-dev-1/) | hybrid-weighted-qwen3-embedding | [hybrid-weighted-qwen3-embedding.toml](eval/configs/hybrid-weighted-qwen3-embedding.toml) | 0.702 | 0.279 | 0.632 | 0.782 | 0.870 | 0.586 | 0.571 | 0.140 |
 | [2026-11-28-rerank-bge-m3-bm25-dev-1](eval/runs/2026-11-28-rerank-bge-m3-bm25-dev-1/) | rerank-bge-m3-bm25 | [rerank-bge-m3-bm25.toml](eval/configs/rerank-bge-m3-bm25.toml) | 0.743 | 0.331 | 0.689 | 0.806 | 0.856 | 0.671 | 0.642 | 2.967 |
 | [2026-11-28-rerank-minilm-bm25-dev-1](eval/runs/2026-11-28-rerank-minilm-bm25-dev-1/) | rerank-minilm-bm25 | [rerank-minilm-bm25.toml](eval/configs/rerank-minilm-bm25.toml) | 0.672 | 0.257 | 0.583 | 0.752 | 0.856 | 0.566 | 0.549 | 0.165 |
+| [2026-11-28-rerank-qwen3-bm25-dev-1](eval/runs/2026-11-28-rerank-qwen3-bm25-dev-1/) | rerank-qwen3-bm25 | [rerank-qwen3-bm25.toml](eval/configs/rerank-qwen3-bm25.toml) | 0.773 | 0.342 | 0.678 | 0.825 | 0.856 | 0.680 | 0.652 | 5.996 |
+| [2026-12-01-rerank-qwen3-bm25-dev-1](eval/runs/2026-12-01-rerank-qwen3-bm25-dev-1/) | rerank-qwen3-bm25 | [rerank-qwen3-bm25.toml](eval/configs/rerank-qwen3-bm25.toml) | 0.773 | 0.342 | 0.678 | 0.825 | 0.856 | 0.680 | 0.652 | 5.543 |
 <!-- results:end -->
 
 `uv run python -m regulator_graded_rag.report` writes this table from the committed run
