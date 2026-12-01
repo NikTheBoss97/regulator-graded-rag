@@ -37,6 +37,9 @@ LETTER_CHECKS = {
     "2026-11-24-bm25-dev-1--2026-11-28-rerank-minilm-bm25-dev-1--precision10": (
         "0006-rerank-minilm-bm25-against-bm25.md"
     ),
+    "2026-11-24-bm25-dev-1--2026-11-28-rerank-bge-m3-bm25-dev-1--precision10": (
+        "0007-rerank-bge-m3-bm25-against-bm25.md"
+    ),
 }
 
 
