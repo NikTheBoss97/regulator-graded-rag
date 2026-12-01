@@ -39,7 +39,14 @@ owner changed 12 of the 40 audited at random, so all 104 went to the owner too
 split's 120 items are frozen by checksum. BM25 is the first row below; on the 214
 answerable dev questions, a paired comparison detects a recall@10 difference of about
 6 to 11 points with 80% power, depending on how strongly two setups' scores correlate
-([ADR-0020](docs/adr/0020-sample-size-as-a-sensitivity-table.md)). This is not
+([ADR-0020](docs/adr/0020-sample-size-as-a-sensitivity-table.md)). Phase 3 (retrieval)
+is complete: three dense models lost to BM25 and two hybrids did not beat it, while a
+cross-encoder reranking BM25's top 50, bge-reranker-v2-m3, raises precision@10 from
+0.263 to 0.331, the number the owner chose for rerankers after their results
+([ADR-0025](docs/adr/0025-rerankers-judged-by-precision-at-10.md)). Qwen3-Reranker's
+lead over it is within the noise, at twice the time per question. Phase 4 retrieves
+with the bge reranker at depth 50; the
+[experiment reports](docs/evaluation/README.md) give each verdict. This is not
 compliance or legal advice.
 
 ## Results
