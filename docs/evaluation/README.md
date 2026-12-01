@@ -9,8 +9,10 @@ split. Its report is written while it runs and kept when it loses. A report give
 - related work;
 - the setup;
 - results overall, decided by the paired test of
-  [ADR-0024](../adr/0024-paired-comparisons-cross-validated-tuning-and-adoption.md), and
-  by question type as description;
+  [ADR-0024](../adr/0024-paired-comparisons-cross-validated-tuning-and-adoption.md) on
+  the stage's main number, section recall@10 for a first stage and precision@10 for a
+  reranker ([ADR-0025](../adr/0025-rerankers-judged-by-precision-at-10.md)), and by
+  question type as description;
 - the questions that improved and regressed;
 - threats to validity;
 - the verdict;
@@ -26,3 +28,4 @@ Every number comes from a committed run record in `eval/runs/` or comparison rec
 | [0003](0003-dense-qwen3-embedding-against-bm25.md) | Dense retrieval with Qwen3-Embedding-0.6B | BM25, `2026-11-24-bm25-dev-1` | Rejected: section recall@10 −0.065 (95% interval −0.117 to −0.014), p = 0.013 | 3 |
 | [0004](0004-hybrid-rrf-qwen3-embedding-against-bm25.md) | Hybrid: BM25 and Qwen3-Embedding fused by RRF, k by cross-validation | BM25, `2026-11-24-bm25-dev-1` | Inconclusive: section recall@10 +0.006 (95% interval −0.031 to +0.043), p = 0.74 | 4 |
 | [0005](0005-hybrid-weighted-qwen3-embedding-against-bm25.md) | Hybrid: BM25 and Qwen3-Embedding fused by a weighted sum, α by cross-validation | BM25, `2026-11-24-bm25-dev-1` | Inconclusive: section recall@10 +0.011 (95% interval −0.007 to +0.029), p = 0.23 | 5 |
+| [0006](0006-rerank-minilm-bm25-against-bm25.md) | Rerank BM25's top 50 with ms-marco-MiniLM-L6-v2, depth by cross-validation | BM25, `2026-11-24-bm25-dev-1` | Inconclusive: precision@10 −0.007 (95% interval −0.016 to +0.002), p = 0.19; judged on precision@10, chosen after the results | 6 |
