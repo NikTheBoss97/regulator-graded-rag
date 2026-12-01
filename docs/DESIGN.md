@@ -49,9 +49,9 @@ that assumption in phase 7. The portfolio audience is AI engineering hiring team
 ## Success criteria
 
 1. One command rebuilds the results table from committed run records.
-2. Each retrieval method reports section recall@10 against the BM25 baseline, and counts
-   as better only when a paired test supports it. If nothing beats BM25, the report says
-   so.
+2. Each retrieval method reports section recall@10 against the BM25 baseline, a reranker
+   precision@10 as well, and counts as better only when a paired test on its main number
+   supports it. If nothing beats BM25, the report says so.
 3. Generation reports the supported verdict, with verdict accuracy and the false-answer
    rate next to it, against closed-book and oracle runs.
 4. Total spending stays under $25, and every run states its cost.
@@ -371,6 +371,9 @@ cited, and a cited paragraph counts for its section.
 
 - **Main number:** section recall@10, the share of a question's cited sections found in
   the top 10 passages, averaged over questions.
+- **A reranker's main number:** precision@10, the share of the top 10 passages whose
+  section was cited, chosen by the owner after the rerankers' results
+  ([ADR-0025](adr/0025-rerankers-judged-by-precision-at-10.md)).
 - **Also reported:** the same share at 5, 20 and 50, plus MRR and nDCG@10.
 
 **Generation runs three ways**, so a failure can be traced to a stage:
@@ -559,3 +562,4 @@ Each is made when its phase starts, with options and an ADR:
 - [ADR-0022: Code checks and an audit for the gold items](adr/0022-code-checks-and-an-audit-for-gold-items.md)
 - [ADR-0023: Experiments as configs, run by one cached pipeline](adr/0023-experiments-as-configs-run-by-one-cached-pipeline.md)
 - [ADR-0024: Paired comparisons, cross-validated tuning and adoption](adr/0024-paired-comparisons-cross-validated-tuning-and-adoption.md)
+- [ADR-0025: Rerankers judged by precision@10](adr/0025-rerankers-judged-by-precision-at-10.md)

@@ -95,6 +95,10 @@ One command builds the README's results table from the run records.
   change to a dev gold file fails the test that rescores committed dev runs for every
   run made on the older version, so the pull request that makes it reruns those runs or
   keeps a copy of the old file.
+- 2026-12-01: [ADR-0025](0025-rerankers-judged-by-precision-at-10.md) supersedes the
+  main number for a reranker: precision@10, the share of the top 10 passages whose
+  section the regulator cited, chosen by the owner after E6 to E8's results. A first
+  stage keeps section recall@10, and every run's scores file also gives precision@10.
 
 ## References
 

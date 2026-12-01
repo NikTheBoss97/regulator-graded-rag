@@ -96,6 +96,9 @@ reciprocal rank fusion's constant 10, 30, 60 or 100; the reranking depth 10, 20,
   only be checked by running again on the GPU. E4's and E5's records, made before this,
   keep the choices only; their stages equal committed runs, from which a review rebuilt
   every fused list exactly.
+- 2026-12-01: [ADR-0025](0025-rerankers-judged-by-precision-at-10.md) puts a reranker's
+  comparison and adoption rule on precision@10 instead of section recall@10; a first
+  stage's stay on recall@10. E6 to E8's depths stay as chosen on recall@10.
 
 ## References
 
