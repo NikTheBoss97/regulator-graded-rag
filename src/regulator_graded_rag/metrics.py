@@ -4,8 +4,10 @@
 A ranking of passages becomes a ranking of their units, a passage's ID up to its last
 colon. An item's gold is the set of sections its evidence cites, a cited paragraph
 counting for its section. Section recall@k, the reciprocal rank and nDCG@10 each count a
-cited section once, at the first passage that holds it. Only answerable items are
-scored, and the means are reported over all of them and per question type.
+cited section once, at the first passage that holds it; precision@10, a reranker's main
+number (ADR-0025), counts every passage of the top 10 whose section is cited. Only
+answerable items are scored, and the means are reported over all of them and per
+question type.
 """
 
 import math
@@ -28,6 +30,12 @@ def unit_of(passage_id: str) -> str:
 def section_recall(ranked: Sequence[str], gold: AbstractSet[str], k: int) -> float:
     """The share of the cited sections among the units of the top k."""
     return len(gold & set(ranked[:k])) / len(gold)
+
+
+def precision(ranked: Sequence[str], gold: AbstractSet[str], k: int) -> float:
+    """The share of the top k units that are cited sections, each passage counting; a
+    ranking shorter than k still divides by k."""
+    return sum(unit in gold for unit in ranked[:k]) / k
 
 
 def reciprocal_rank(ranked: Sequence[str], gold: AbstractSet[str]) -> float:
@@ -58,6 +66,7 @@ class QuestionScore:
     recall: Mapping[int, float]
     rr: float
     ndcg10: float
+    precision10: float
 
 
 def score_question(item: Item, passage_ids: Sequence[str]) -> QuestionScore:
@@ -72,6 +81,7 @@ def score_question(item: Item, passage_ids: Sequence[str]) -> QuestionScore:
         {k: section_recall(units, gold, k) for k in CUTOFFS},
         reciprocal_rank(units, gold),
         ndcg(units, gold),
+        precision(units, gold, 10),
     )
 
 
@@ -82,6 +92,7 @@ class Summary:
     recall: Mapping[int, float]
     mrr: float
     ndcg10: float
+    precision10: float
 
 
 def _means(label: str, scores: Sequence[QuestionScore]) -> Summary:
@@ -91,6 +102,7 @@ def _means(label: str, scores: Sequence[QuestionScore]) -> Summary:
         {k: fmean(s.recall[k] for s in scores) for k in CUTOFFS},
         fmean(s.rr for s in scores),
         fmean(s.ndcg10 for s in scores),
+        fmean(s.precision10 for s in scores),
     )
 
 

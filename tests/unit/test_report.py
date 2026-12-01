@@ -31,6 +31,7 @@ SUMMARY = [
         "recall": {"5": 0.5, "10": 2 / 3, "20": 2 / 3, "50": 1.0},
         "mrr": 0.5,
         "ndcg10": 0.6,
+        "precision10": 0.3,
     }
 ]
 
@@ -97,7 +98,7 @@ def test_a_held_out_block_counts_every_held_out_run(tmp_path: Path) -> None:
 
 def test_a_run_with_nothing_scored_keeps_its_row(tmp_path: Path) -> None:
     write_run(tmp_path, "2026-11-20-bm25-dev-1", summary=[])
-    assert "| — | — | — | — | — | — | 0.012 |" in results(tmp_path)
+    assert "| — | — | — | — | — | — | — | 0.012 |" in results(tmp_path)
 
 
 def test_render_replaces_only_the_block() -> None:
@@ -131,6 +132,7 @@ def test_a_run_gives_a_row_under_its_versions(tmp_path: Path) -> None:
             "recall": {"5": 0.5, "10": 2 / 3, "20": 2 / 3, "50": 1.0},
             "mrr": 0.5,
             "ndcg10": 0.6,
+            "precision10": 0.3,
         }
     ]
     (folder / "run.json").write_text(json.dumps(run), encoding="utf-8")
@@ -139,7 +141,9 @@ def test_a_run_gives_a_row_under_its_versions(tmp_path: Path) -> None:
     )
     block = table(load_runs(tmp_path))
     assert "corpus cccccccc…, gold set gggggggg…, 3 answerable questions" in block
-    assert "| 0.667 | 0.500 | 0.667 | 1.000 | 0.500 | 0.600 |" in block
+    # The two main numbers lead: a first stage's recall@10, a reranker's precision@10.
+    assert "| Recall@10 | Precision@10 | Recall@5 |" in block
+    assert "| 0.667 | 0.300 | 0.500 | 0.667 | 1.000 | 0.500 | 0.600 |" in block
     assert "k1=1.2, b=0.75" in block
 
 
