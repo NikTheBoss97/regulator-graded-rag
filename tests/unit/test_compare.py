@@ -13,6 +13,7 @@ from regulator_graded_rag.compare import (
     main,
     paired_p,
     t_quantile,
+    write_comparison,
 )
 from regulator_graded_rag.power import mdd
 
@@ -44,6 +45,17 @@ def make_run(
     ]
     scores = {"gold_version": gold, "per_question": per_question, "summary": []}
     (folder / "scores.json").write_text(json.dumps(scores), encoding="utf-8")
+    return folder
+
+
+def with_values(folder: Path, field: str, values: list[float]) -> Path:
+    """The run's questions, in order, get these values of a scores field, such as "rr"
+    or "precision10"."""
+    path = folder / "scores.json"
+    scores = json.loads(path.read_text(encoding="utf-8"))
+    for row, value in zip(scores["per_question"], values, strict=True):
+        row[field] = value
+    path.write_text(json.dumps(scores), encoding="utf-8")
     return folder
 
 
@@ -176,3 +188,61 @@ def test_main_writes_the_comparison_record(
     record = json.loads((out / "base--new.json").read_text(encoding="utf-8"))
     assert record["a"] == "base" and record["b"] == "new" and record["n"] == 20
     assert "new" in capsys.readouterr().out
+
+
+def test_precision_at_10_is_compared_when_asked(tmp_path: Path) -> None:
+    # A reranker is judged by precision@10 (ADR-0025): the same test on each question's
+    # share of cited passages in its top 10, whatever recall@10 does.
+    a = with_values(make_run(tmp_path, "a", [1.0] * 10), "precision10", [0.1] * 10)
+    b = make_run(tmp_path, "b", [1.0] * 10)
+    with_values(b, "precision10", [0.3, 0.1] * 5)
+    c = compare(a, b, metric="precision10")
+    assert c.metric == "precision10"
+    assert c.mean == pytest.approx(0.1)
+    assert c.improved == ("Q000", "Q002", "Q004", "Q006", "Q008")
+    assert compare(a, b).mean == 0.0
+
+
+def test_the_reciprocal_rank_is_compared_when_asked(tmp_path: Path) -> None:
+    # MRR, the owner's first choice for rerankers, is reported beside precision@10.
+    a = with_values(make_run(tmp_path, "a", [1.0] * 10), "rr", [0.25] * 10)
+    b = with_values(make_run(tmp_path, "b", [1.0] * 10), "rr", [1.0, 0.25] * 5)
+    c = compare(a, b, metric="mrr")
+    assert c.metric == "mrr"
+    assert c.mean == pytest.approx(0.375)
+    assert compare(a, b).mean == 0.0
+
+
+def test_an_unknown_metric_is_refused(tmp_path: Path) -> None:
+    a = make_run(tmp_path, "a", [0.0, 1.0])
+    with pytest.raises(ValueError, match="not ndcg10"):
+        compare(a, a, metric="ndcg10")
+
+
+def test_a_record_names_any_metric_but_recall_at_10(tmp_path: Path) -> None:
+    # The records made before ADR-0025 compare recall@10 without naming it, and must
+    # recompute byte for byte; another metric is named in the record and its file name.
+    a = with_values(make_run(tmp_path, "a", [0.0, 1.0] * 5), "precision10", [0.1] * 10)
+    b = with_values(make_run(tmp_path, "b", [1.0, 1.0] * 5), "precision10", [0.2] * 10)
+    recall = write_comparison(tmp_path / "out", compare(a, b))
+    assert recall.name == "a--b.json"
+    assert "metric" not in json.loads(recall.read_text(encoding="utf-8"))
+    precision = write_comparison(tmp_path / "out", compare(a, b, "precision10"))
+    assert precision.name == "a--b--precision10.json"
+    assert json.loads(precision.read_text(encoding="utf-8"))["metric"] == "precision10"
+
+
+def test_main_compares_on_the_metric_asked_for(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runs, out = tmp_path / "runs", tmp_path / "comparisons"
+    runs.mkdir()
+    with_values(make_run(runs, "base", [1.0] * 20), "precision10", [0.1] * 20)
+    with_values(make_run(runs, "new", [1.0] * 20), "precision10", [0.6] * 20)
+    argv = ["base", "new", "--metric", "precision10", "--runs", str(runs)]
+    assert main([*argv, "--out", str(out)]) == 0
+    record = json.loads(
+        (out / "base--new--precision10.json").read_text(encoding="utf-8")
+    )
+    assert record["mean"] == 0.5
+    assert "precision@10 on 20 answerable questions" in capsys.readouterr().out
