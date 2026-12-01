@@ -69,7 +69,9 @@ records in `eval/runs/`, and a test fails if it is ever edited by hand.
   same in the 2025 edition. Code splits them into dev and held-out before anyone reads
   the letters, and the held-out split runs once.
 - **Retrieval** is scored by section recall@10: the share of the sections the regulator
-  cited that reach the top 10 passages.
+  cited that reach the top 10 passages. A reranker is scored by precision@10, the share of
+  the top 10 passages that come from a cited section, a choice made after its results
+  ([ADR-0025](docs/adr/0025-rerankers-judged-by-precision-at-10.md)).
 - **Generation** is scored by the supported verdict: the regulator's yes or no, backed by
   at least one quote, verified by code, from a section the regulator cited. Verdict
   accuracy and the false-answer rate sit next to it. It runs closed-book, with the cited
