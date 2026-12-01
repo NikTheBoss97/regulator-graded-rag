@@ -1,17 +1,20 @@
 # Author: Nicola Antonello
-"""Compare two runs on the same questions (ADR-0012, ADR-0024).
+"""Compare two runs on the same questions (ADR-0012, ADR-0024, ADR-0025).
 
-Usage: python -m regulator_graded_rag.compare A B [--runs DIR] [--out DIR], from the
-repository root. A and B are run folders under eval/runs.
+Usage: python -m regulator_graded_rag.compare A B [--metric recall10|precision10|mrr]
+[--runs DIR] [--out DIR], from the repository root. A and B are run folders under
+eval/runs.
 
-On the answerable questions both runs scored, it gives the mean difference in section
-recall@10 (B minus A) with a 95% t-interval, and the two-sided p-value of a paired
-randomization test: 100,000 random sign flips of the per-question differences, drawn from
-a committed seed, so the same draws can be regenerated. Results by question type are
-description only: the test is on the main number. It also gives the spread of the
-differences and the minimum detectable difference it implies (ADR-0020), and the
-questions that improved and regressed. It writes the comparison record to
-eval/comparisons/<A>--<B>.json and prints a Markdown table.
+On the answerable questions both runs scored, it gives the mean difference (B minus A)
+in section recall@10, a first stage's main number, or in precision@10, a reranker's
+(--metric precision10), or in MRR (--metric mrr), with a 95% t-interval, and the
+two-sided p-value of a paired randomization test: 100,000 random sign flips of the
+per-question differences, drawn from a committed seed, so the same draws can be
+regenerated. Results by question type are description only: the test is on the main
+number. It also gives the spread of the differences and the minimum detectable
+difference it implies (ADR-0020), and the questions that improved and regressed. It
+writes the comparison record to eval/comparisons/<A>--<B>.json, or
+<A>--<B>--<metric>.json for another metric than recall@10, and prints a Markdown table.
 Exit code 0 when compared, 1 when the runs cannot be compared.
 """
 
@@ -33,6 +36,15 @@ PAIRED_SEED = "phase-3-paired-2026-11-25"
 DRAWS = 100_000
 RUNS = Path("eval/runs")
 COMPARISONS = Path("eval/comparisons")
+# The numbers a comparison tests, with their names in a report and their place in a
+# scores file's question row: section recall@10, a first stage's main number
+# (ADR-0012); precision@10, a reranker's (ADR-0025); and MRR, reported beside it.
+METRICS = {"recall10": "section recall@10", "precision10": "precision@10", "mrr": "MRR"}
+_FIELDS = {
+    "recall10": ("recall", "10"),
+    "precision10": ("precision10",),
+    "mrr": ("rr",),
+}
 
 
 @dataclass(frozen=True)
@@ -59,6 +71,7 @@ class Comparison:
     regressed: tuple[str, ...]
     draws: int
     seed: str
+    metric: str = "recall10"
 
 
 def _t_cdf(x: float, df: int, steps: int = 2000) -> float:
@@ -156,21 +169,26 @@ def _dev_run(folder: Path) -> dict[str, Any]:
     return run
 
 
-def _scores(folder: Path) -> dict[str, tuple[str, float]]:
-    """A run's recall@10 per scored question, with the question's type."""
+def scores(folder: Path, metric: str) -> dict[str, tuple[str, float]]:
+    """A run's score on one of METRICS per scored question, with its type."""
     scores_file = folder / "scores.json"
     if not scores_file.exists():
         raise ValueError(f"{folder.name} has no scores.json: score it first")
-    scores = json.loads(scores_file.read_text(encoding="utf-8"))
-    return {
-        row["id"]: (row["type"], float(row["recall"]["10"]))
-        for row in scores["per_question"]
-    }
+    rows = json.loads(scores_file.read_text(encoding="utf-8"))["per_question"]
+    found = {}
+    for row in rows:
+        value = row
+        for key in _FIELDS[metric]:
+            value = value[key]
+        found[row["id"]] = (row["type"], float(value))
+    return found
 
 
-def compare(a: Path, b: Path) -> Comparison:
-    """B against A on the answerable questions both scored; refused unless both are
-    complete dev runs on the same corpus and gold set."""
+def compare(a: Path, b: Path, metric: str = "recall10") -> Comparison:
+    """B against A on the answerable questions both scored, on one of METRICS; refused
+    unless both are complete dev runs on the same corpus and gold set."""
+    if metric not in METRICS:
+        raise ValueError(f"a comparison tests {' or '.join(METRICS)}, not {metric}")
     run_a, run_b = _dev_run(a), _dev_run(b)
     for field, key in (
         ("corpus version", ("corpus_version",)),
@@ -187,7 +205,7 @@ def compare(a: Path, b: Path) -> Comparison:
                 f"{a.name} and {b.name} differ in {field} ({values[0]} against"
                 f" {values[1]}): results compare only on the same versions"
             )
-    rows_a, rows_b = _scores(a), _scores(b)
+    rows_a, rows_b = scores(a, metric), scores(b, metric)
     if sorted(rows_a) != sorted(rows_b):
         raise ValueError(f"{a.name} and {b.name} scored different questions")
     ids = sorted(rows_a)
@@ -216,15 +234,25 @@ def compare(a: Path, b: Path) -> Comparison:
         regressed=tuple(i for i, d in zip(ids, diffs, strict=True) if d < 0),
         draws=DRAWS,
         seed=PAIRED_SEED,
+        metric=metric,
     )
 
 
 def write_comparison(root: Path, c: Comparison) -> Path:
-    """The comparison record, sorted and indented with LF, written whole."""
+    """The comparison record, sorted and indented with LF, written whole. A record of
+    section recall@10 names no metric, in its contents or its file name, as the records
+    made before ADR-0025 do, so they recompute byte for byte; another metric is named in
+    both."""
     root.mkdir(parents=True, exist_ok=True)
-    path = root / f"{c.a}--{c.b}.json"
+    record = asdict(c)
+    suffix = ""
+    if c.metric == "recall10":
+        del record["metric"]
+    else:
+        suffix = f"--{c.metric}"
+    path = root / f"{c.a}--{c.b}{suffix}.json"
     part = path.with_name(path.name + ".part")
-    text = json.dumps(asdict(c), indent=2, sort_keys=True) + "\n"
+    text = json.dumps(record, indent=2, sort_keys=True) + "\n"
     part.write_text(text, encoding="utf-8", newline="\n")
     os.replace(part, path)
     return path
@@ -233,7 +261,7 @@ def write_comparison(root: Path, c: Comparison) -> Path:
 def markdown(c: Comparison) -> str:
     """The comparison as a Markdown table, for an experiment's report."""
     rows = [
-        f"**{c.b} against {c.a}**, section recall@10 on {c.n} answerable questions",
+        f"**{c.b} against {c.a}**, {METRICS[c.metric]} on {c.n} answerable questions",
         "",
         "| Questions | n | Difference | 95% interval |",
         "|---|---:|---:|---|",
@@ -262,11 +290,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("a", help="the baseline run's folder name")
     parser.add_argument("b", help="the compared run's folder name")
+    parser.add_argument(
+        "--metric",
+        choices=sorted(METRICS),
+        default="recall10",
+        help="the number the test is on: precision10 for a reranker (ADR-0025)",
+    )
     parser.add_argument("--runs", type=Path, default=RUNS)
     parser.add_argument("--out", type=Path, default=COMPARISONS)
     args = parser.parse_args(argv)
     try:
-        c = compare(args.runs / args.a, args.runs / args.b)
+        c = compare(args.runs / args.a, args.runs / args.b, args.metric)
     except FileNotFoundError as err:
         print(f"{Path(str(err.filename)).as_posix()} is missing")
         return 1

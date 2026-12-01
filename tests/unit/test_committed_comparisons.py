@@ -52,9 +52,13 @@ def test_the_committed_comparisons_are_found() -> None:
 
 @pytest.mark.parametrize("record", _committed(), ids=lambda path: path.stem)
 def test_every_committed_comparison_recomputes(record: Path, tmp_path: Path) -> None:
-    # A published difference must come back from the two runs it names.
+    # A published difference must come back from the two runs it names, on the number
+    # the record names; a record that names none is on section recall@10.
     data = json.loads(record.read_text(encoding="utf-8"))
-    recomputed = write_comparison(tmp_path, compare(RUNS / data["a"], RUNS / data["b"]))
+    metric = data.get("metric", "recall10")
+    c = compare(RUNS / data["a"], RUNS / data["b"], metric)
+    recomputed = write_comparison(tmp_path, c)
+    assert recomputed.name == record.name
     assert recomputed.read_bytes() == record.read_bytes()
 
 
