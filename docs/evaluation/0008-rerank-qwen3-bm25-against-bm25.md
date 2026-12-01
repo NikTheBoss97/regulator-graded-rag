@@ -115,7 +115,7 @@ The differences, the Qwen3 reranker minus BM25, with 95% intervals:
 | all | 214 | +0.079 [+0.056, +0.102] | +0.082 [+0.037, +0.127] | +0.104 [+0.059, +0.150] |
 | lookup | 122 | +0.061 [+0.033, +0.090] | +0.098 [+0.032, +0.165] | +0.107 [+0.046, +0.167] |
 | multi_passage | 49 | +0.078 [+0.030, +0.125] | +0.113 [+0.023, +0.204] | +0.138 [+0.025, +0.252] |
-| table | 43 | +0.130 [+0.071, +0.190] | −0.000 [−0.056, +0.056] | +0.059 [−0.026, +0.143] |
+| table | 43 | +0.130 [+0.071, +0.190] | +0.000 [−0.056, +0.056] | +0.059 [−0.026, +0.143] |
 | p, all questions |  | 0.00001 | 0.00032 | 0.00001 |
 
 The differences, the Qwen3 reranker minus the bge reranker (E7), with 95% intervals:
@@ -152,11 +152,11 @@ The differences, the Qwen3 reranker minus the bge reranker (E7), with 95% interv
   9.041 s for BM25 and the reranker together, against 2.967 s and 4.305 s with the bge
   reranker and 0.050 s and 0.112 s for BM25 alone. The first run, right after E7's 12
   minutes on the GPU, took 5.996 s and 9.983 s.
-- **The same 12 questions took over 20 s in both runs,** up to 88 s, but take 5 to 9 s
-  scored alone in a fresh process. 25-0066-Q2 took 9.2 s as a process's first question
-  and 75 s after three others, so the slow tail depends on what the process ran before,
-  not on other programs. PyTorch held 6.25 GiB of the GPU's 8 GB after that one
-  question, which points to GPU memory running short; that was not established.
+- **The same 12 questions took over 20 s in both runs,** up to 88 s. Timed once outside
+  the run records, scored alone in a fresh process, they were much faster, and the
+  slowest one's time depended on what the process had scored before it: the slow tail
+  comes from the run's own state, not from other programs, and why was not
+  established.
 
 ## 5. Flips
 
@@ -193,8 +193,9 @@ reranked one, from the run records.
   material keeps its class once it reaches a retailer, and the reranker fills its top
   five with §172.101 rows; nothing in 24-0011-Q1 points to §171.1, the regulations'
   scope, which the regulator cited beside §172.602, still first; and in 26-0027-Q1 the
-  §171.8 passage, one definition among many, gives way to §172.102's special provisions
-  and more of §173.115.
+  §171.8 passage, one definition among many, leaves the top 10, which §172.102's special
+  provisions, 7th with BM25, now lead, and which §171.23 and a third §173.115 passage
+  enter.
 
 ## 6. Threats to validity
 
@@ -219,9 +220,9 @@ reranked one, from the run records.
   decision, not as part of it.
 - **The questions are written by professionals,** and **the labels are the regulator's
   citations,** as in reports 0001 to 0007.
-- **Latency depends on the run and the GPU.** The same questions are slow in both runs
-  but not alone, and the re-timing, started cool, is 0.45 s faster at the median than
-  the first run. The demo will run on a CPU, where the reranker was not timed.
+- **Latency depends on the run and the GPU.** The same questions are slow in both runs,
+  and the re-timing, started cool, is 0.45 s faster at the median than the first run.
+  The demo will run on a CPU, where the reranker was not timed.
 - **Dev split only.** Cross-validation chose each question's depth without that
   question, so its score is not inflated by the choice, but the held-out split has not
   been run.

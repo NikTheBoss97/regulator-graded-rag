@@ -19,8 +19,8 @@ SQL and the evaluation harness, a dev gold set of 250 questions, the held-out it
 frozen by checksum, and BM25's first dev run with the sample-size table
 ([ADR-0020](adr/0020-sample-size-as-a-sensitivity-table.md)). Phase 3 is complete: the
 dense models lost to BM25, the hybrids did not beat it, and of three rerankers
-bge-reranker-v2-m3 was adopted, judged on precision@10
-([ADR-0025](adr/0025-rerankers-judged-by-precision-at-10.md)); the
+bge-reranker-v2-m3 was adopted, judged on precision@10, a number chosen after their
+results ([ADR-0025](adr/0025-rerankers-judged-by-precision-at-10.md)); the
 [experiment reports](evaluation/README.md) give each verdict. Phase 4 retrieves with
 BM25's top 50 reranked by bge-reranker-v2-m3 at depth 50, the depth chosen on all of
 dev (`eval/configs/rerank-bge-m3-bm25.toml`).

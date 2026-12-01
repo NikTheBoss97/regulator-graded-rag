@@ -52,7 +52,8 @@ whole paper.
   precision, then scores each of them read together with the question, as the model's
   raw logit. Its configuration applies a sigmoid by default, which in float32 rounds
   every logit above about 17 to exactly 1.0 and would tie the passages it is surest of,
-  so the scorer asks for the logit, which ranks them the same way otherwise.
+  so the scorer asks for the logit, which ranks them the same way otherwise. On dev its
+  highest logit was 8.19, so the sigmoid would not have tied any passage here.
 - **Reranking:** the top d passages are put in the order of the reranker's scores, ties
   keeping BM25's order, and the passages below d keep BM25's order. Reordering the top 10
   changes neither which sections nor which passages are in it, so d = 10 gives BM25's
@@ -117,7 +118,7 @@ The differences, the bge reranker minus BM25, with 95% intervals:
   made the choice.
 - **Latency per question:** median 2.967 s and 95th percentile 4.305 s for BM25 and the
   reranker together, against 0.050 s and 0.112 s for BM25 alone. The first 25 questions
-  took a median of 2.0 s and the rest about 2.9 s, likely a GPU still cool after E6's
+  took a median of 2.0 s and the rest 3.0 s, likely a GPU still cool after E6's
   one-minute run.
 
 ## 5. Flips
