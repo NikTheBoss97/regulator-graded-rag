@@ -57,6 +57,7 @@ compliance or legal advice.
 | [2026-11-26-dense-qwen3-embedding-dev-1](eval/runs/2026-11-26-dense-qwen3-embedding-dev-1/) | dense-qwen3-embedding | [dense-qwen3-embedding.toml](eval/configs/dense-qwen3-embedding.toml) | 0.626 | 0.244 | 0.534 | 0.727 | 0.791 | 0.528 | 0.511 | 0.095 |
 | [2026-11-26-hybrid-rrf-qwen3-embedding-dev-1](eval/runs/2026-11-26-hybrid-rrf-qwen3-embedding-dev-1/) | hybrid-rrf-qwen3-embedding | [hybrid-rrf-qwen3-embedding.toml](eval/configs/hybrid-rrf-qwen3-embedding.toml) | 0.697 | 0.286 | 0.610 | 0.788 | 0.854 | 0.580 | 0.566 | 0.140 |
 | [2026-11-26-hybrid-weighted-qwen3-embedding-dev-1](eval/runs/2026-11-26-hybrid-weighted-qwen3-embedding-dev-1/) | hybrid-weighted-qwen3-embedding | [hybrid-weighted-qwen3-embedding.toml](eval/configs/hybrid-weighted-qwen3-embedding.toml) | 0.702 | 0.279 | 0.632 | 0.782 | 0.870 | 0.586 | 0.571 | 0.140 |
+| [2026-11-28-rerank-bge-m3-bm25-dev-1](eval/runs/2026-11-28-rerank-bge-m3-bm25-dev-1/) | rerank-bge-m3-bm25 | [rerank-bge-m3-bm25.toml](eval/configs/rerank-bge-m3-bm25.toml) | 0.743 | 0.331 | 0.689 | 0.806 | 0.856 | 0.671 | 0.642 | 2.967 |
 | [2026-11-28-rerank-minilm-bm25-dev-1](eval/runs/2026-11-28-rerank-minilm-bm25-dev-1/) | rerank-minilm-bm25 | [rerank-minilm-bm25.toml](eval/configs/rerank-minilm-bm25.toml) | 0.672 | 0.257 | 0.583 | 0.752 | 0.856 | 0.566 | 0.549 | 0.165 |
 <!-- results:end -->
 
