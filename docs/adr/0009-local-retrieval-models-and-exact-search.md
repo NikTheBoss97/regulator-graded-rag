@@ -127,7 +127,8 @@ candidates:
   - The scorer asks every model for its raw score. bge-reranker-v2-m3's configuration
     applies a sigmoid, which in float32 rounds every logit above about 17 to 1.0 and
     would tie the passages it is surest of; the raw score ranks them the same way
-    otherwise.
+    otherwise. On dev, its highest logit was 8.19, so the sigmoid would have tied
+    nothing there.
 
 ## References
 
