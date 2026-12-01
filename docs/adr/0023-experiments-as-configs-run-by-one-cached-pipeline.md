@@ -102,6 +102,13 @@ computes deterministically, as BM25 does; a GPU's kernels may differ in the last
   with torch's and CUDA's versions. A cache filled on another device or under another
   torch is not reused, and a run resumed there is refused, since its recorded settings
   differ.
+- 2026-12-01: A rerank stage caches its scores, not a reordered list. Its entry holds
+  the reranker's score for each of the first stage's 50 passages, in the first stage's
+  order, so its key holds the reranker's settings without the depth, and every depth of
+  a tuned run reorders the same entry. The key also holds the device the reranker runs
+  on, with torch's and CUDA's versions, as a dense stage's does, besides the first
+  stage's key and the code. A cached entry naming other passages than the first stage
+  now returns is refused.
 
 ## References
 
