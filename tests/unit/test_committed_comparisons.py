@@ -1,5 +1,6 @@
 # Author: Nicola Antonello
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from regulator_graded_rag.compare import (
     compare,
     letter_sums,
     paired_p,
+    scores,
     write_comparison,
 )
 
@@ -35,11 +37,6 @@ LETTER_CHECKS = {
 }
 
 
-def _recall_at_10(run: Path) -> dict[str, float]:
-    scores = json.loads((run / "scores.json").read_text(encoding="utf-8"))
-    return {row["id"]: row["recall"]["10"] for row in scores["per_question"]}
-
-
 def _committed() -> list[Path]:
     """The committed comparison records, in name order."""
     return sorted(COMPARISONS.glob("*.json"))
@@ -64,13 +61,16 @@ def test_every_committed_comparison_recomputes(record: Path, tmp_path: Path) -> 
 
 @pytest.mark.parametrize(("record", "report"), LETTER_CHECKS.items())
 def test_the_reports_letter_level_checks_recompute(record: str, report: str) -> None:
-    # A report's letter-level p-value must come back from the two runs, with each
-    # letter's questions flipped together, and be printed as the reports print p.
+    # A report's letter-level p-value must come back from the two runs, on the number
+    # the record names, with each letter's questions flipped together, and be printed
+    # as the reports print p: two significant digits, in plain decimals.
     data = json.loads((COMPARISONS / f"{record}.json").read_text(encoding="utf-8"))
-    a, b = (_recall_at_10(RUNS / data[side]) for side in ("a", "b"))
+    metric = data.get("metric", "recall10")
+    a, b = (scores(RUNS / data[side], metric) for side in ("a", "b"))
     ids = sorted(a)
-    p = paired_p(letter_sums(ids, [b[i] - a[i] for i in ids]))
+    p = paired_p(letter_sums(ids, [b[i][1] - a[i][1] for i in ids]))
+    printed = format(Decimal(f"{p:.2g}"), "f")
     # In the bullet that names the check, since the per-question p may print the same.
     text = (REPORTS / report).read_text(encoding="utf-8")
     [bullet] = [part for part in text.split("\n- ") if "compare.letter_sums" in part]
-    assert f"p = {p:.2g}" in bullet
+    assert f"p = {printed}" in bullet
