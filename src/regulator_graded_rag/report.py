@@ -25,11 +25,13 @@ EMPTY = (
 )
 README = Path("README.md")
 
+# The two main numbers lead: a first stage's section recall@10 (ADR-0012) and a
+# reranker's precision@10 (ADR-0025).
 _COLUMNS = (
-    "| Run | Retriever | Settings | Recall@10 | Recall@5 | Recall@20 | Recall@50 | MRR"
-    " | nDCG@10 | Median seconds |"
+    "| Run | Retriever | Settings | Recall@10 | Precision@10 | Recall@5 | Recall@20"
+    " | Recall@50 | MRR | nDCG@10 | Median seconds |"
 )
-_ALIGN = "|---|---|---|---:|---:|---:|---:|---:|---:|---:|"
+_ALIGN = "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"
 
 
 def load_runs(root: Path) -> list[dict[str, Any]]:
@@ -51,11 +53,11 @@ def _row(run: Mapping[str, Any]) -> str:
     with dashes, so no run drops out of the table."""
     overall = next((row for row in run["summary"] if row["type"] == "all"), None)
     if overall is None:
-        scores = ["—"] * 6
+        scores = ["—"] * 7
     else:
         recall = overall["recall"]
-        numbers = [recall["10"], recall["5"], recall["20"], recall["50"]]
-        numbers += [overall["mrr"], overall["ndcg10"]]
+        numbers = [recall["10"], overall["precision10"], recall["5"], recall["20"]]
+        numbers += [recall["50"], overall["mrr"], overall["ndcg10"]]
         scores = [f"{x:.3f}" for x in numbers]
     if "config" in run:
         # A config run's settings are its file's path and checksums; the committed

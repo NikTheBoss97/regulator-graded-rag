@@ -8,6 +8,7 @@ from regulator_graded_rag.metrics import (
     CUTOFFS,
     QuestionScore,
     ndcg,
+    precision,
     reciprocal_rank,
     score_question,
     section_recall,
@@ -20,6 +21,15 @@ RANKED = ["171.1", "171.1", "173.185", "172.101", "175.10"]
 def test_recall_counts_each_cited_section_once() -> None:
     gold = {"173.185", "172.101", "176.1"}
     assert [section_recall(RANKED, gold, k) for k in (2, 3, 4)] == [0.0, 1 / 3, 2 / 3]
+
+
+def test_precision_counts_every_passage_of_a_cited_section() -> None:
+    # The share of the top k passages whose section was cited (ADR-0025): unlike
+    # recall, a cited section's second passage counts again.
+    assert precision(RANKED, {"171.1"}, 2) == 1.0
+    assert precision(RANKED, {"171.1", "172.101"}, 5) == 3 / 5
+    # A ranking shorter than k still divides by k.
+    assert precision(["171.1"], {"171.1"}, 10) == 0.1
 
 
 def test_reciprocal_rank_is_the_first_cited_section() -> None:
@@ -62,11 +72,13 @@ def test_scores_use_the_units_of_passage_ids() -> None:
         + ["172.101:900"],
     )
     assert score.recall == {5: 0.5, 10: 0.5, 20: 0.5, 50: 1.0} and score.rr == 0.5
+    # Two of the top 10 passages hold a cited section, 173.185's paragraphs 12 and 2.
+    assert score.precision10 == 0.2
 
 
 def test_summaries_are_means_by_type() -> None:
     def s(t: str, r: float) -> QuestionScore:
-        return QuestionScore("x", t, {k: r for k in CUTOFFS}, r, r)
+        return QuestionScore("x", t, {k: r for k in CUTOFFS}, r, r, r)
 
     rows = summarize([s("lookup", 1.0), s("lookup", 0.0), s("table", 0.5)])
     assert [(r.type, r.n, r.recall[10]) for r in rows] == [
@@ -74,6 +86,7 @@ def test_summaries_are_means_by_type() -> None:
         ("table", 1, 0.5),
         ("lookup", 2, 0.5),
     ]
+    assert [r.precision10 for r in rows] == [0.5, 0.5, 0.5]
 
 
 def test_no_scores_give_no_rows() -> None:
