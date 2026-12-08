@@ -14,6 +14,9 @@
 - Judged on: precision@10, which the owner chose for rerankers on 2026-12-01, after these
   results ([ADR-0025](../adr/0025-rerankers-judged-by-precision-at-10.md)); the
   prediction below was committed on section recall@10
+- Added on 2026-12-08: by the design's rule each experiment is compared with the last one
+  adopted, so E8 is judged against this one as well as BM25; the owner confirmed that
+  reading after the results
 
 ## 1. Question and hypothesis
 
