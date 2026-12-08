@@ -17,7 +17,9 @@
 - Judged on: precision@10, which the owner chose for rerankers on 2026-12-01, after these
   results ([ADR-0025](../adr/0025-rerankers-judged-by-precision-at-10.md)); the
   prediction below was committed on section recall@10. E7 was adopted, so by the design's
-  rule E8 is also judged against it, the current baseline
+  rule E8 is also judged against it, the current baseline. The text committed before the
+  runs named BM25 only; the owner confirmed the comparison against E7 on 2026-12-08,
+  after the results
 
 ## 1. Question and hypothesis
 
@@ -202,6 +204,11 @@ reranked one, from the run records.
 - **The deciding number was chosen after the results** (ADR-0025). Section recall@10, on
   which the prediction was committed, and MRR give the same verdicts, against BM25 and
   against E7.
+- **So was the baseline.** The text committed before the runs compares E8 with BM25
+  only, and against BM25 it would be adopted on every number. The design compares each
+  experiment with the last one adopted, and the owner confirmed that reading on
+  2026-12-08, after the results; it alone decides that phase 4 retrieves with the bge
+  reranker rather than this one.
 - **Precision@10 counts every passage of a cited section.** Most of the Qwen3 reranker's
   lead over the bge reranker in precision@10 comes from table questions, +0.084, where
   more rows of a cited table count whether or not they are the rows needed.
