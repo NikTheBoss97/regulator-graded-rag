@@ -205,7 +205,8 @@ so it runs at its lowest effort.
   tokens and four times the pilot's largest output for that model and mode. A higher
   limit costs nothing unless it is used: it only raises the worst case.
 - **Failed requests.** Errored, canceled or expired requests are resent in follow-up
-  batches, three at most. An `invalid_request_error` stops the command.
+  batches, at most three batches in all, the first included. An `invalid_request_error`
+  stops the command.
 - **Before the full batches.** After E14, the estimate is redone from the pilot's
   measurements at the passage count E14 settles. It goes to the owner with a proposed
   cap, and every paid batch needs the owner's go-ahead.
