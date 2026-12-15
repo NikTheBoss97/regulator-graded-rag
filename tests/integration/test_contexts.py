@@ -1,4 +1,6 @@
 # Author: Nicola Antonello
+from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -6,11 +8,13 @@ import pytest
 
 from regulator_graded_rag.bm25 import BM25
 from regulator_graded_rag.contexts import ROWS, Contexts
-from regulator_graded_rag.gold import Item
+from regulator_graded_rag.db import connect, database_url
+from regulator_graded_rag.gold import Item, load_items
 from regulator_graded_rag.index import unit_passages
 from regulator_graded_rag.manifest import Manifest
 
 Conn = psycopg.Connection[tuple[Any, ...]]
+DEV = Path(__file__).resolve().parents[2] / "eval" / "dev" / "items.jsonl"
 
 # Written for these tests; none is taken from a letter. Every row of §172.101 repeats
 # its column labels, "Passenger aircraft" among them, so only a question without such
@@ -53,6 +57,40 @@ def test_section_rows_score_every_row_and_zero_without_a_match(
     assert all(hit.score == 0.0 for hit in rows if hit.passage_id not in everywhere)
     ordinal = {passage: number for number, passage, _, _ in passages}
     assert rows == sorted(rows, key=lambda hit: (-hit.score, ordinal[hit.passage_id]))
+
+
+def test_table_rows_tie_exactly_whatever_the_plan(
+    db: Conn, manifest: Manifest, test_index: str
+) -> None:
+    # Postgres sums a row's terms in the order its plan delivers them, so rows with the
+    # same terms could score apart in the last bit, and a tie would fall to that noise
+    # rather than to corpus order. Every large table an answerable dev item cites is
+    # scored once grouping by sorting and once grouping by hashing.
+    ordinals: dict[str, dict[str, int]] = {}
+    cases = []
+    for gold in load_items(DEV):
+        for unit in sorted(gold.sections) if gold.answerable else ():
+            if unit not in ordinals:
+                passages = unit_passages(db, unit, test_index)
+                ordinals[unit] = {p: n for n, p, kind, _ in passages if kind == "row"}
+            if len(ordinals[unit]) > ROWS:
+                cases.append((gold.question, unit))
+    assert cases
+    scored = []
+    for setting in ("SET enable_hashagg = off", "SET enable_sort = off"):
+        # A connection each, since a prepared statement keeps the plan it was made with.
+        with connect(database_url()) as conn:
+            conn.execute(setting)
+            bm25 = BM25(conn, corpus_version=str(manifest.version), schema=test_index)
+            scored.append([bm25.section_rows(q, unit) for q, unit in cases])
+    assert scored[0] == scored[1]
+    for (_, unit), found in zip(cases, scored[0], strict=True):
+        for a, b in pairwise(found):
+            assert a.score == b.score or a.score != pytest.approx(b.score, rel=1e-12)
+        order = sorted(
+            found, key=lambda hit: (-hit.score, ordinals[unit][hit.passage_id])
+        )
+        assert found == order
 
 
 def test_a_large_table_gives_its_ten_best_rows(
