@@ -253,25 +253,32 @@ command starts on localhost with one slot, no prompt cache and a fixed seed.
 dev questions once, through the same interface and in the same format, by the Batch
 API. Every run pins the full model ID.
 
-**What the generator receives.** A fixed system prompt kept in code, the question, and
-the top passages, each with its ID and section heading, marked as regulation text to
-quote and never as instructions. How many passages it gets is a dev experiment.
+**What the generator receives**
+([ADR-0027](adr/0027-the-answer-contract-and-the-quote-check.md)). A fixed system prompt
+kept in code, then the passages, each with its ID and section heading and marked as
+regulation text to quote, never as instructions, then the question last. Closed-book
+runs get no passages, oracle runs get the cited sections whole, and end-to-end runs get
+the retriever's top passages; how many is a dev experiment. The prompt has no worked
+example.
 
-**What it returns.** One JSON object, enforced by the server's schema or grammar:
+**What it returns.** One JSON object, enforced by the server's schema or grammar, with
+its fields in this order, so the evidence comes before the verdict:
 
 | Field | Content |
 |---|---|
-| `verdict` | `yes`, `no` or `not_covered` |
-| `explanation` | A short explanation in plain words |
 | `quotes` | A list of `{passage_id, text}` pairs, each text copied from that passage |
+| `explanation` | One or two plain sentences |
+| `verdict` | `yes`, `no` or `not_covered` |
 
 **What code does with it, in order**
 
 1. **Read it.** An answer that is not valid JSON in this format is a format failure.
-2. **Verify every quote.** The passage must exist in this corpus version, and the text
-   must appear in it word for word.
-3. **Apply the decline rule.** A yes or no with no verified quote becomes
-   `not_covered`. The run record keeps both.
+2. **Verify the first three quotes.** The passage must be one the prompt gave from this
+   corpus version, and the text must appear in it word for word after light cleanup of
+   quote marks, dashes, soft hyphens and spaces, with at least five of its words after
+   the passage's heading line.
+3. **Apply the decline rule.** In oracle and end-to-end runs, a yes or no with no
+   verified quote becomes `not_covered`. The run record keeps both.
 4. **Record refusals apart.** The domain covers explosives, toxic gases and infectious
    substances, which safety filters may react to. A refusal is its own outcome, never a
    decline or an answer, and its rate is reported.
@@ -522,9 +529,10 @@ generation lands with its experiment record, in any phase.
 
 Each is made when its phase starts, with options and an ADR:
 
-- **Phase 4:** the generator model, the number of passages in the prompt, the prompt
-  itself, and the thinking setting for Claude. The server is llama.cpp
-  ([ADR-0026](adr/0026-llama-cpp-and-five-local-candidates.md)).
+- **Phase 4:** the generator model, the number of passages in the prompt, and the
+  thinking setting for Claude. The server is llama.cpp
+  ([ADR-0026](adr/0026-llama-cpp-and-five-local-candidates.md)), and the prompt is fixed
+  by [ADR-0027](adr/0027-the-answer-contract-and-the-quote-check.md).
 - **End of phase 4:** whether the held-out split runs then or after phase 5.
 - **Phase 5:** which improvements to try, chosen from the dev failure analysis.
 - **Phase 6:** where the demo is hosted and which model serves it, the guardrails, and
@@ -571,3 +579,4 @@ Each is made when its phase starts, with options and an ADR:
 - [ADR-0024: Paired comparisons, cross-validated tuning and adoption](adr/0024-paired-comparisons-cross-validated-tuning-and-adoption.md)
 - [ADR-0025: Rerankers judged by precision@10](adr/0025-rerankers-judged-by-precision-at-10.md)
 - [ADR-0026: llama.cpp and five local candidates](adr/0026-llama-cpp-and-five-local-candidates.md)
+- [ADR-0027: The answer contract and the quote check](adr/0027-the-answer-contract-and-the-quote-check.md)
