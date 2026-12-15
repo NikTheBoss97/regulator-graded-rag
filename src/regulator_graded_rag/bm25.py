@@ -52,7 +52,9 @@ ORDER BY score DESC, p.ordinal
 LIMIT %(k)s
 """
 # _SEARCH's sum over one unit's table rows only, still with the corpus-wide statistics;
-# a row that holds no word of the question scores 0.
+# a row that holds no word of the question scores 0. Each row's terms are added in
+# lexeme order, so rows with the same terms score exactly alike whatever plan Postgres
+# picks, and their tie falls to corpus order (ADR-0027).
 _SECTION_ROWS = """
 WITH q AS (
   SELECT lexeme, cardinality(positions) AS qtf
@@ -66,7 +68,8 @@ m AS (
          sum(q.qtf * ln(1 + (s.n - d.df + 0.5) / (d.df + 0.5))
              * t.tf / (t.tf + %(k1)s::double precision
                        * (1 - %(b)s::double precision
-                          + %(b)s::double precision * l.length / s.avgdl))) AS score
+                          + %(b)s::double precision * l.length / s.avgdl))
+             ORDER BY q.lexeme COLLATE "C") AS score
   FROM q
   JOIN {s}.df d USING (lexeme)
   JOIN {s}.terms t USING (lexeme)

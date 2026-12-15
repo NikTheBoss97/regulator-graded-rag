@@ -228,9 +228,9 @@ stored answers.
 
 ## Amendments
 
-- 2026-12-15: Measured with the code that builds the prompts, the oracle prompts of the
+- 2026-12-16: Measured with the code that builds the prompts, the oracle prompts of the
   214 answerable dev items hold 2,200 words of passages and question at the median, not
-  2,162, and 19,173 at the longest, not 19,267. The design's measurement cut hyphenated
+  2,162, and 19,178 at the longest, not 19,267. The design's measurement cut hyphenated
   section keys such as 178.337-9 to their base section, which reproduces its median but
   not its longest prompt.
 
