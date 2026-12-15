@@ -18,9 +18,16 @@ making answers checkable. Part of the [reading list](README.md).
 
 - ★ Tim Dettmers and Luke Zettlemoyer, [The case for 4-bit precision: k-bit Inference Scaling Laws](https://proceedings.mlr.press/v202/dettmers23a.html) (ICML, 2023). At a fixed memory budget, a bigger model at 4 bits almost always beats a smaller one at higher precision. Why the local models run as 4-bit files.
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) (GitHub). Inference in C and C++ for running models locally, with grammars that constrain the output format.
+- llama.cpp, [server README at release b13171](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md) (GitHub). The options the local runs pin, such as `--fit`, `--cpu-moe` and `--reasoning-budget`, and an OpenAI-compatible API that takes a JSON schema. It also warns that a prompt cache can make results nondeterministic.
 - [Ollama](https://github.com/ollama/ollama) (GitHub). A local model server that can force answers into a JSON schema.
 - [Colibri](https://github.com/JustVugg/colibri) (GitHub). An engine for mixture-of-experts models that keeps the busiest experts on the graphics card and the rest in RAM or on disk.
 - William Fedus, Barret Zoph and Noam Shazeer, [Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity](https://jmlr.org/papers/v23/21-0998.html) (JMLR, 2022). A mixture-of-experts model picks different parameters for each input, so it can hold far more parameters at a constant compute cost. Why a 35B model with about 3B active parameters can run on a laptop.
+
+## Decoding and repeatability
+
+- Horace He and Thinking Machines Lab, [Defeating Nondeterminism in LLM Inference](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/) (Thinking Machines Lab: Connectionism, 2025). An inference server's answers vary mostly because the batch size, which depends on the server's load, changes the numbers. Why the local server answers one request at a time, with no prompt cache.
+- Yifan Song, Guoyin Wang, Sujian Li and Bill Yuchen Lin, [The Good, The Bad, and The Greedy: Evaluation of LLMs Should Not Ignore Non-Determinism](https://doi.org/10.18653/v1/2025.naacl-long.211) (NAACL, 2025). Greedy decoding beat sampling on most of the tasks tested, and the authors argue that evaluations should account for non-determinism. Why the local runs decode greedily.
+- Ari Holtzman, Jan Buys, Li Du, Maxwell Forbes and Yejin Choi, [The Curious Case of Neural Text Degeneration](https://arxiv.org/abs/1904.09751) (ICLR, 2020). Decoding for the most likely text gives bland, repetitive output, the problem nucleus sampling was proposed to fix. The origin of the risk that greedy decoding loops, which the output limit bounds.
 
 ## Checkable answers and declining
 
