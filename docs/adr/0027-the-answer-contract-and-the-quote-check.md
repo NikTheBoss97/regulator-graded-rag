@@ -37,7 +37,7 @@ Three facts shaped the contract, checked on 2026-12-15:
 | What counts as a verified quote | **Word for word after light cleanup, at least five words** (the owner) | Exact apart from spaces, with no minimum: a correct quote fails over a curly quote mark, and two words count as support. Near-copies count: forgiving to small models, but it drops ADR-0011's "word for word" |
 | A worked example in the prompt | **None** (the owner) | One the owner writes from a section no gold item cites: it may help small models copy quotes, but it adds about 400 tokens to every question, and its topic may sway answers |
 | The order of the fields | **Quotes, then explanation, then verdict** (accepted by the owner with the prompt) | The verdict first, as ADR-0011 lists the fields: the verdict would be fixed before any quote is copied |
-| The oracle's passages | **Each cited section whole** (in the design the owner approved) | The top 10 passages of the cited sections: that cap would have cut passages from 112 of the 214 answerable items, possibly the one the regulator relied on |
+| The oracle's passages | **Each cited section whole** (in the design the owner approved) | The top 10 passages of the cited sections: that cap would have cut passages from 113 of the 214 answerable items, possibly the one the regulator relied on |
 
 ## Decision
 
@@ -206,8 +206,8 @@ stored answers.
   quote mark: × (820 passages), ≤ and ≥ (240 and 171) and the primes ′ and ″ (61).
 - The heading rule ignores only the first line, so a quote of a table row's caption
   alone still counts. The failure analysis checks how often that happens.
-- The oracle is approximate for large tables: 47 cited sections give only their 10
-  closest rows.
+- The oracle is approximate for large tables: 48 citations of 15 sections give only
+  their 10 closest rows.
 - Whole sections make some oracle prompts long: 2,162 words at the median and 19,267 at
   the longest. Models can miss what sits in the middle of a long context (Liu et al.),
   so oracle results are also reported by prompt length.
