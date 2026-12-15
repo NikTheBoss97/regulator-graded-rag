@@ -231,14 +231,7 @@ def header(
         "machine": machine(),
         "started": records.now(),
         "cost_usd": 0.0,
-        "spent_usd": sum(
-            (
-                run.get("cost_usd", 0.0)
-                for run in earlier
-                if run.get("status") == "complete"
-            ),
-            0.0,
-        ),
+        "spent_usd": records.spent_usd(root),
         "heldout_runs": heldout_runs + 1 if split == "heldout" else 0,
     }
     if config is not None:

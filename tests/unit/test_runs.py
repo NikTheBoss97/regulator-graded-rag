@@ -279,7 +279,8 @@ def test_the_header_counts_spending_and_held_out_runs(tmp_path: Path) -> None:
         "items": 4,
         "answerable": 3,
     }
-    assert (dev["cost_usd"], dev["spent_usd"]) == (0.0, 0.75)
+    # Every run counts, a stopped one too: its calls were paid for.
+    assert (dev["cost_usd"], dev["spent_usd"]) == (0.0, 4.75)
     assert (dev["heldout_runs"], heldout["heldout_runs"]) == (0, 3)
     git = dev["git"]
     assert isinstance(git, dict) and len(git["commit"]) == 40
