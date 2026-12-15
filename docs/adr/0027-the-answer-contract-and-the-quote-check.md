@@ -136,9 +136,10 @@ line, and the text is ASCII.
      corpus version.
    - Light cleanup applies to the quote and to the passage. Soft hyphens (U+00AD) are
      removed. Curly quotes (U+2018 and U+2019, U+201C and U+201D) become straight ones.
-     En and em dashes become hyphens. Every run of whitespace becomes one space. This is
-     the drift check's normalization plus the quote marks and dashes; capitals and every
-     other character must match.
+     En and em dashes and the minus sign (U+2212) become hyphens. Every run of
+     whitespace becomes one space. This is the drift check's normalization plus the
+     quote marks, the dashes and the minus sign; capitals and every other character
+     must match.
    - The cleaned quote must appear in the cleaned passage as one continuous span. An
      ellipsis that shortens a quote fails, because the shortened text is not in the
      passage.
@@ -198,6 +199,11 @@ stored answers.
 
 - A quote that paraphrases, changes a capital or drops a word fails the check. An answer
   with no verified quote becomes a decline, counted as gated, never a false citation.
+- The owner added the minus sign to the cleanup: the regulations write negative numbers
+  with it in 818 of the 13,539 passages, and 18 of the 214 answerable dev items cite a
+  section that does, so a model that types "-15" for "−15" has still copied the text.
+  Other characters a model may type differently stay exact, as none is a dash or a
+  quote mark: × (820 passages), ≤ and ≥ (240 and 171) and the primes ′ and ″ (61).
 - The heading rule ignores only the first line, so a quote of a table row's caption
   alone still counts. The failure analysis checks how often that happens.
 - The oracle is approximate for large tables: 47 cited sections give only their 10
