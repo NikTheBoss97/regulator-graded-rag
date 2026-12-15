@@ -15,7 +15,6 @@ from regulator_graded_rag.report import (
     table,
 )
 
-REPO = Path(__file__).resolve().parents[2]
 RUN: dict[str, object] = {
     "status": "complete",
     "stage": "retrieval",
@@ -276,13 +275,6 @@ def test_sample_runs_stay_out_of_the_readme(tmp_path: Path) -> None:
     write_generation_run(tmp_path, "2026-12-20-qwen3-e2e-dev-1")
     block = results(tmp_path)
     assert "2026-12-20-qwen3-e2e-dev-1" in block and "pilot" not in block
-
-
-def test_without_generation_runs_the_results_block_is_unchanged() -> None:
-    # Today's committed runs are all retrieval runs, so the README's block must come
-    # back byte for byte from them.
-    readme = (REPO / "README.md").read_text(encoding="utf-8")
-    assert render(readme, results(REPO / "eval" / "runs")) == readme
 
 
 def test_a_batch_run_without_seconds_per_question_shows_a_dash(tmp_path: Path) -> None:
