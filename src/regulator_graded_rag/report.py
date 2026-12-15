@@ -5,9 +5,11 @@ Usage: python -m regulator_graded_rag.report [--check], from the repository root
 
 The table sits in README.md between two markers. Results are compared only on the same
 corpus and gold set, so each split, corpus version and gold-set version gets a block of
-its own, with a row per complete, scored run; a held-out block also gives the number of
-held-out runs (ADR-0014). Without --check it rewrites the block; with --check it changes
-nothing and exits 1 when the README differs from what the records give.
+its own, with a row per complete, scored run: a table of retrieval runs, then one of
+generation runs. A run on a sample of the questions stays out, since its numbers are not
+the split's. A held-out block also gives the number of held-out runs (ADR-0014). Without
+--check it rewrites the block; with --check it changes nothing and exits 1 when the
+README differs from what the records give.
 """
 
 import argparse
@@ -32,19 +34,29 @@ _COLUMNS = (
     " | Recall@50 | MRR | nDCG@10 | Median seconds |"
 )
 _ALIGN = "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"
+# A generator's main number leads, then verdict accuracy and the false-answer rate
+# (ADR-0012).
+_GENERATION_COLUMNS = (
+    "| Run | Generator | Mode | Passages | Supported verdict | Verdict accuracy"
+    " | Raw accuracy | Decline rate | False-answer rate | Citation precision"
+    " | Citation recall | Format failures | Refusals | Median seconds | Cost (USD) |"
+)
+_GENERATION_ALIGN = "|---|---|---|---|" + "---:|" * 11
 
 
 def load_runs(root: Path) -> list[dict[str, Any]]:
     """Each complete run under root that has its scores, sorted by name: its run file,
-    with its folder's name and its summary rows."""
+    with its folder's name, its summary rows and, for a generation run, its scores on
+    the unanswerable items."""
     runs: list[dict[str, Any]] = []
     for run_file in sorted(root.glob("*/run.json")):
         folder = run_file.parent
         run = json.loads(run_file.read_text(encoding="utf-8"))
         scores = folder / "scores.json"
         if run.get("status") == "complete" and scores.exists():
-            summary = json.loads(scores.read_text(encoding="utf-8"))["summary"]
-            runs.append(run | {"name": folder.name, "summary": summary})
+            scored = json.loads(scores.read_text(encoding="utf-8"))
+            parts = {"name": folder.name, "summary": scored["summary"]}
+            runs.append(run | parts | {"unanswerable": scored.get("unanswerable")})
     return runs
 
 
@@ -71,10 +83,57 @@ def _row(run: Mapping[str, Any]) -> str:
     return "| " + " | ".join([link, run["retriever"], settings, *scores, median]) + " |"
 
 
+def _number(value: float | None) -> str:
+    return "—" if value is None else f"{value:.3f}"
+
+
+def _passages(run: Mapping[str, Any]) -> str:
+    """What the generator was given: nothing, the top k of a retrieval run, or in an
+    oracle run the cited sections, the top k only for unanswerable items."""
+    passages = run["passages"]
+    if not passages:
+        return "none"
+    top = f"top {passages['k']} of {passages['retriever']}"
+    return f"cited sections; unanswerable: {top}" if run["mode"] == "oracle" else top
+
+
+def _generation_row(run: Mapping[str, Any]) -> str:
+    """A generation run's row. Format failures and refusals count every question, the
+    unanswerable items' with the answerable ones'; a score a run lacks is a dash, and so
+    is the median of a Claude batch, which has no time per question."""
+    overall: Mapping[str, Any] = next(
+        (row for row in run["summary"] if row["type"] == "all"), {}
+    )
+    unanswerable = run["unanswerable"]
+    scores = [
+        _number(overall.get(key))
+        for key in ("supported", "accuracy", "raw_accuracy", "decline_rate")
+    ]
+    scores.append(_number(unanswerable["false_answer_rate"]))
+    scores += [_number(overall.get(key)) for key in ("precision", "recall")]
+    outcomes = overall.get("outcomes", {})
+    failures = outcomes.get("format_failure", 0) + unanswerable["format_failures"]
+    refusals = outcomes.get("refusal", 0) + unanswerable["refusals"]
+    cells = [
+        f"[{run['name']}]({RUNS.as_posix()}/{run['name']}/)",
+        run["generator"],
+        run["mode"],
+        _passages(run),
+        *scores,
+        str(failures),
+        str(refusals),
+        _number(run["seconds"]["median"]),
+        f"{run['cost_usd']:.2f}",
+    ]
+    return "| " + " | ".join(cells) + " |"
+
+
 def table(runs: Sequence[Mapping[str, Any]], heldout_runs: int = 0) -> str:
-    """One block per split, corpus version and gold-set version, dev first, each run a
-    row; EMPTY when there is no run. A held-out block gives heldout_runs, the number of
-    held-out runs ever started."""
+    """One block per split, corpus version and gold-set version, dev first: a table of
+    its retrieval runs, then one of its generation runs, each run a row; EMPTY when
+    there is no run. A run on a sample stays out. A held-out block gives heldout_runs,
+    the number of held-out runs ever started."""
+    runs = [run for run in runs if not run.get("sample")]
     if not runs:
         return EMPTY
     blocks: dict[tuple[str, str, str], list[Mapping[str, Any]]] = {}
@@ -92,8 +151,16 @@ def table(runs: Sequence[Mapping[str, Any]], heldout_runs: int = 0) -> str:
         )
         if split == "heldout":
             title += f", held-out runs: {heldout_runs}"
-        rows = [_row(run) for run in members]
-        parts.append("\n".join([f"**{title}**", "", _COLUMNS, _ALIGN, *rows]))
+        lines = [f"**{title}**"]
+        retrieval = [_row(run) for run in members if run["stage"] == "retrieval"]
+        if retrieval:
+            lines += ["", _COLUMNS, _ALIGN, *retrieval]
+        generation = [
+            _generation_row(run) for run in members if run["stage"] == "generation"
+        ]
+        if generation:
+            lines += ["", _GENERATION_COLUMNS, _GENERATION_ALIGN, *generation]
+        parts.append("\n".join(lines))
     return "\n\n".join(parts)
 
 
