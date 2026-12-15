@@ -443,7 +443,9 @@ Every run writes one committed folder:
   and for a held-out run, how many there have been.
 - **Per question:** the top 50 passage IDs with scores, the raw output, the parsed
   verdict and quotes, each quote's check, the final verdict, time and tokens. Records
-  hold IDs, never passage or letter text.
+  list passages by ID and never hold letter text. A model's output may quote regulation
+  text, which is public domain
+  ([ADR-0012](adr/0012-main-numbers-and-run-records.md)).
 - **Resumable:** each question is saved as it finishes, so a stopped run picks up where
   it left off.
 

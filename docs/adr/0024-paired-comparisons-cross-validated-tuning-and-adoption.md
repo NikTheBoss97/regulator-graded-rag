@@ -99,6 +99,18 @@ reciprocal rank fusion's constant 10, 30, 60 or 100; the reranking depth 10, 20,
 - 2026-12-01: [ADR-0025](0025-rerankers-judged-by-precision-at-10.md) puts a reranker's
   comparison and adoption rule on precision@10 instead of section recall@10; a first
   stage's stay on recall@10. E6 to E8's depths stay as chosen on recall@10.
+- 2026-12-15: Generation runs are compared on the supported verdict
+  (`--metric supported`), over the 214 answerable items, each scored 0 or 1
+  ([ADR-0028](0028-choosing-the-generator-and-the-claude-comparison.md)). Closed-book
+  runs have no supported verdict, so they are compared on raw verdict accuracy
+  (`--metric raw_accuracy`). The comparison refuses a run of another stage, a run on a
+  sample of the questions, and the supported verdict of a closed-book run.
+  - E14 tunes the number of passages by this ADR's cross-validation, on the mean
+    supported verdict. Ties go to the smaller value, which is also the first in its
+    grid's order: 5, 10, 20.
+  - Its record names the three source runs, the grid, the seed, each fold's choice and
+    the value chosen on all of dev. The source runs are committed with their scores, so
+    the choices can be dealt again from them.
 
 ## References
 
