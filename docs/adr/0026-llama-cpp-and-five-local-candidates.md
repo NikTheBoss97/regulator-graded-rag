@@ -64,6 +64,8 @@ llama-server -m <gguf> --host 127.0.0.1 --port 18080 --no-webui --fit off -c <co
   tokens. The layer count is the largest that starts the server and holds that prompt,
   found by a smoke test before the candidate's run.
 - `--cpu-moe` is added for the 35B model, so its experts' weights stay in RAM.
+- `--reasoning-budget` is 0, so the server keeps reasoning off, except in E13, which
+  caps it at 2,048 tokens (ADR-0028).
 - Before the server starts, the command checks the model file's SHA-256. It waits for
   `/health`, records `/props`, refuses a server already on the port or one that names
   another model, and stops the server at the end. A path in a record is relative to the
@@ -76,10 +78,10 @@ llama-server -m <gguf> --host 127.0.0.1 --port 18080 --no-webui --fit off -c <co
 
 - temperature 0 and seed 0;
 - the answer schema as its `response_format`;
-- reasoning off: `chat_template_kwargs: {"enable_thinking": false}` and a reasoning
-  budget of 0. Gemma 4 thinks only when its system prompt starts with `<|think|>`, which
-  the shared prompt never does. A chat template that ignores the switch stops the run,
-  and the owner decides;
+- reasoning off: `chat_template_kwargs: {"enable_thinking": false}`, backed by the
+  server's budget of 0. Gemma 4 thinks only when its system prompt starts with
+  `<|think|>`, which the shared prompt never does. A chat template that ignores the
+  switch stops the run, and the owner decides;
 - `logprobs` with the top 5 tokens, so the record can keep the log-probabilities at the
   verdict's first token. If the server returns none while the schema is on, they are
   dropped and the record says so;
