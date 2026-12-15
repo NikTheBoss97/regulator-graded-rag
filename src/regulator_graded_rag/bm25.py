@@ -51,6 +51,35 @@ GROUP BY p.ordinal, p.id
 ORDER BY score DESC, p.ordinal
 LIMIT %(k)s
 """
+# _SEARCH's sum over one unit's table rows only, still with the corpus-wide statistics;
+# a row that holds no word of the question scores 0.
+_SECTION_ROWS = """
+WITH q AS (
+  SELECT lexeme, cardinality(positions) AS qtf
+  FROM unnest(to_tsvector(%(config)s::regconfig, %(question)s))
+),
+r AS (
+  SELECT ordinal, id FROM {s}.passages WHERE unit = %(unit)s AND kind = 'row'
+),
+m AS (
+  SELECT ordinal,
+         sum(q.qtf * ln(1 + (s.n - d.df + 0.5) / (d.df + 0.5))
+             * t.tf / (t.tf + %(k1)s::double precision
+                       * (1 - %(b)s::double precision
+                          + %(b)s::double precision * l.length / s.avgdl))) AS score
+  FROM q
+  JOIN {s}.df d USING (lexeme)
+  JOIN {s}.terms t USING (lexeme)
+  JOIN r USING (ordinal)
+  JOIN {s}.lengths l USING (ordinal)
+  CROSS JOIN {s}.stats s
+  GROUP BY ordinal
+)
+SELECT r.id, coalesce(m.score, 0) AS score
+FROM r
+LEFT JOIN m USING (ordinal)
+ORDER BY score DESC, r.ordinal
+"""
 
 Conn = psycopg.Connection[tuple[Any, ...]]
 
@@ -104,6 +133,7 @@ class BM25:
         self._b = b
         self._config = config
         self._query = sql.SQL(_SEARCH).format(s=sql.Identifier(schema))
+        self._rows = sql.SQL(_SECTION_ROWS).format(s=sql.Identifier(schema))
         self._built = sql.SQL(
             "SELECT extract(epoch FROM built)::text, version() FROM {s}.meta"
         ).format(s=sql.Identifier(schema))
@@ -135,6 +165,19 @@ class BM25:
             "k": k,
         }
         rows = self._conn.execute(self._query, params).fetchall()
+        return [Hit(passage_id, float(score)) for passage_id, score in rows]
+
+    def section_rows(self, question: str, unit: str) -> list[Hit]:
+        """Every table row of the unit, best first, ties in corpus order; a row with no
+        word of the question scores 0."""
+        params = {
+            "config": self._config,
+            "question": question,
+            "k1": self._k1,
+            "b": self._b,
+            "unit": unit,
+        }
+        rows = self._conn.execute(self._rows, params).fetchall()
         return [Hit(passage_id, float(score)) for passage_id, score in rows]
 
 

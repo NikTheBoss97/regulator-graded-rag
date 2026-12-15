@@ -168,6 +168,19 @@ def passage_texts(conn: Conn, ids: Sequence[str], schema: str = SCHEMA) -> list[
     return [found[passage] for passage in ids]
 
 
+def unit_passages(
+    conn: Conn, unit: str, schema: str = SCHEMA
+) -> list[tuple[int, str, str, str]]:
+    """The unit's passages as ordinal, ID, kind and text, in ordinal order; none when
+    the index has no such unit. The ordinal is the passage's place in the corpus file,
+    which follows the regulations: section by section, each in passage-number order."""
+    query = sql.SQL(
+        "SELECT ordinal, id, kind, text FROM {s}.passages WHERE unit = %s ORDER BY ordinal"
+    )
+    rows = conn.execute(query.format(s=sql.Identifier(schema)), (unit,)).fetchall()
+    return [(ordinal, passage, kind, text) for ordinal, passage, kind, text in rows]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m regulator_graded_rag.index",
