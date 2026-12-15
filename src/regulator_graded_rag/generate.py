@@ -181,6 +181,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"{config.name} is assembled from its source runs, which this command"
                 " cannot do yet"
             )
+        if config.injection is not None:
+            raise ConfigError(
+                f"{config.name} plants a passage, which this command cannot place yet"
+            )
         if config.sample is not None:
             items = sample_items(items, config.sample.size, config.sample.seed)
         corpus_version = str(load_manifest(DEFAULT_MANIFEST).version)
