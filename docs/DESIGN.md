@@ -238,14 +238,16 @@ a run is never edited: the run command refuses a changed config under an old nam
 
 **The default generator is a local open-weight model**, under Apache-2.0 or MIT from a
 known publisher, run as a 4-bit file pinned by its checksum
-([ADR-0011](adr/0011-local-generator-and-json-answers.md)). Phase 4 tries the small
-models first, then a larger one:
+([ADR-0011](adr/0011-local-generator-and-json-answers.md)). Phase 4 runs five
+candidates, smallest first, each an experiment against the first
+([ADR-0026](adr/0026-llama-cpp-and-five-local-candidates.md)):
 
-- Qwen3.5 4B or 9B, or Gemma 4 E4B, entirely on the 8 GB graphics card;
-- Qwen3.6-35B-A3B, a mixture-of-experts model, split between the graphics card and RAM
-  through Colibri.
+- Qwen3.5-4B, the baseline, then Gemma 4 E4B, Qwen3.5-9B and Gemma 4 12B, on the 8 GB
+  graphics card as far as they fit;
+- Qwen3.6-35B-A3B, a mixture-of-experts model whose experts stay in RAM.
 
-The model server (llama.cpp, Ollama or Colibri) is chosen in phase 4.
+All five run on llama.cpp release b13171, its Windows build for CUDA, which the run
+command starts on localhost with one slot, no prompt cache and a fixed seed.
 
 **Claude is the paid comparison.** Haiku 5.5, Sonnet 5.5 and Opus 5.5 each answer the
 dev questions once, through the same interface and in the same format, by the Batch
@@ -520,8 +522,9 @@ generation lands with its experiment record, in any phase.
 
 Each is made when its phase starts, with options and an ADR:
 
-- **Phase 4:** the generator model and its server, the number of passages in the
-  prompt, the prompt itself, and the thinking setting for Claude.
+- **Phase 4:** the generator model, the number of passages in the prompt, the prompt
+  itself, and the thinking setting for Claude. The server is llama.cpp
+  ([ADR-0026](adr/0026-llama-cpp-and-five-local-candidates.md)).
 - **End of phase 4:** whether the held-out split runs then or after phase 5.
 - **Phase 5:** which improvements to try, chosen from the dev failure analysis.
 - **Phase 6:** where the demo is hosted and which model serves it, the guardrails, and
@@ -532,7 +535,7 @@ Each is made when its phase starts, with options and an ADR:
 | Risk | Checked in | If it fails |
 |---|---|---|
 | Too few questions to tell setups apart: the sample predicts about 200, with about 120 answerable in dev | Checked on 2026-11-24: 214 answerable in dev, so no shortfall ([ADR-0020](adr/0020-sample-size-as-a-sensitivity-table.md)) | Every comparison shows its interval, and "no difference" reads as "too small to see". A large shortfall brings the 2017 cut-off back to the owner |
-| The local model cannot copy quotes word for word, or is too slow. A schema fixes the JSON's shape, not the wording of a quote | Phase 4, by the oracle run | An unverified quote is already a decline, so the cost shows as a measured decline rate, never as a false citation. Next comes a larger model through Colibri, whose README gives about 11 tokens a second on 8 GB cards, roughly 4 hours per dev run; or Haiku as the default, about $0.07 per dev run, which reopens ADR-0011 with the owner |
+| The local model cannot copy quotes word for word, or is too slow. A schema fixes the JSON's shape, not the wording of a quote | Phase 4, by the oracle run | An unverified quote is already a decline, so the cost shows as a measured decline rate, never as a false citation. Larger candidates follow, up to Qwen3.6-35B-A3B on llama.cpp with its experts in RAM, roughly 4 to 6 hours per dev run ([ADR-0026](adr/0026-llama-cpp-and-five-local-candidates.md)); or Haiku as the default, about $0.07 per dev run, which reopens ADR-0011 with the owner |
 | Sources refuse scripts: PHMSA returns 403, the Internet Archive returned 503 during design, and eCFR needed a specific request header | Phases 1 and 2 | Each file is fetched once, with retries and backoff, and kept with its checksum. All work runs from the saved copies. The archive is read one request every 3 seconds, waiting 10, 60 and then 300 seconds after a refusal |
 | The owner's checking time is on the critical path: the held-out file must be frozen before phase 3, and only the owner checks it | Phase 2 | The harness and BM25 are built meanwhile. At one to two minutes per question, checking takes roughly 4–8 hours, plus 1–2 hours to write the unanswerable questions; up to two working days if the letters take longer. Code's checks and an audit ([ADR-0022](adr/0022-code-checks-and-an-audit-for-gold-items.md)) cut the owner's share to the drafts code cannot clear plus 40 per split |
 | eCFR's text for 1 October 2025 differs from the GovInfo edition | Checked on 2026-11-15: 1,067 of 1,069 units match; the owner ruled on 2 ([ADR-0007](adr/0007-letter-items-and-drift-check.md)) | The mismatch goes to the owner before any item depends on it |
@@ -567,3 +570,4 @@ Each is made when its phase starts, with options and an ADR:
 - [ADR-0023: Experiments as configs, run by one cached pipeline](adr/0023-experiments-as-configs-run-by-one-cached-pipeline.md)
 - [ADR-0024: Paired comparisons, cross-validated tuning and adoption](adr/0024-paired-comparisons-cross-validated-tuning-and-adoption.md)
 - [ADR-0025: Rerankers judged by precision@10](adr/0025-rerankers-judged-by-precision-at-10.md)
+- [ADR-0026: llama.cpp and five local candidates](adr/0026-llama-cpp-and-five-local-candidates.md)
