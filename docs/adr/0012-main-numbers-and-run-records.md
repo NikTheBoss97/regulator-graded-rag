@@ -99,6 +99,41 @@ One command builds the README's results table from the run records.
   main number for a reranker: precision@10, the share of the top 10 passages whose
   section the regulator cited, chosen by the owner after E6 to E8's results. A first
   stage keeps section recall@10, and every run's scores file also gives precision@10.
+- 2026-12-15: Generation records hold each model's raw output, and for Claude its full
+  response. Those outputs quote regulation text, which the corpus manifest lists as
+  public domain (17 U.S.C. 105), so a generation record may hold such quotes. The
+  passages a prompt gave are still listed by ID, and no record holds letter text.
+- 2026-12-15: The generation scores, exactly as code computes them from stored outputs.
+  [ADR-0027](0027-the-answer-contract-and-the-quote-check.md) defines a verified quote.
+  - **On the answerable items.** A question is supported when its final verdict is the
+    regulator's and at least one verified quote lies in a section the regulator cited.
+    Verdict accuracy compares the final verdict, and raw verdict accuracy the verdict
+    before the decline rule. The decline rate is the share of final verdicts that are
+    `not_covered`.
+  - **Citation scores.** Precision is the share of a question's verified quotes that lie
+    in a cited section, averaged over the questions that have a verified quote. Recall
+    is the share of a question's cited sections that hold a verified quote, averaged
+    over every answerable question.
+  - **Right but unsupported.** Of the raw-correct answers, u is the share not supported.
+    It splits into u1, the answers with no verified quote, and u2, those whose verified
+    quotes all lie in uncited sections, so u = u1 + u2.
+  - **Failures.** Format failures and refusals stay in every denominator, as wrong and
+    unsupported, and their counts are reported. Quote failures are counted by reason
+    over the answerable items, at the five-word minimum.
+  - **On the unanswerable items.** The false-answer rate is the share of final verdicts
+    that are yes or no, and a run with no unanswerable item has none. Format failures
+    and refusals there are not false answers, since no yes or no reached the user; their
+    counts stand beside the rate.
+  - **Closed-book runs** ignore quotes. They report verdict accuracy, the decline rate
+    and the false-answer rate, with no supported verdict, citation scores, quote
+    failures or u.
+  - **Description only:** results by question type; oracle results by prompt length
+    (under 2,000 words, 2,000 to 9,999, and 10,000 or more); results on letters dated
+    after the model's stated training cutoff; and the supported verdict rescored with
+    minimums of 1 and 10 words.
+  - **Runs scoring refuses:** one that does not hold exactly the gold set's items, one
+    made on another gold-set version, and one that stores a final verdict or outcome
+    the decline rule does not give back.
 
 ## References
 

@@ -77,6 +77,21 @@ Checked on Hugging Face and GitHub on 2026-11-07:
 - Unverified: how well any open model answers these questions, speeds on this laptop, and
   whether Colibri's grammar support can enforce this format.
 
+## Amendments
+
+- 2026-12-15: Phase 4 settled what this ADR left open, before any generation run.
+  - [ADR-0026](0026-llama-cpp-and-five-local-candidates.md) runs every local candidate
+    on llama.cpp, Qwen3.6-35B-A3B included, in place of Colibri. Colibri's prebuilt
+    engine uses Vulkan on Windows, it seeds no requests, and it documents no schema
+    enforcement. Gemma 4 12B joins the candidates, for five in all.
+  - [ADR-0027](0027-the-answer-contract-and-the-quote-check.md) orders the answer's
+    fields quotes, explanation, verdict, and fixes the prompt and what counts as a
+    verified quote: word for word after light cleanup, with at least five words after
+    the passage's heading line.
+  - [ADR-0028](0028-choosing-the-generator-and-the-claude-comparison.md) fixes how the
+    generator is chosen. It runs Claude in all three modes at each model's lowest
+    thinking, estimated at about $14 rather than the $4 estimated here.
+
 ## References
 
 - Gautier Izacard et al., [Atlas: Few-shot Learning with Retrieval Augmented Language Models](https://jmlr.org/papers/v24/23-0037.html) (JMLR, 2023).
