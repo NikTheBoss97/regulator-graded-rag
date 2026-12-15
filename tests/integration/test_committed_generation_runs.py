@@ -34,12 +34,14 @@ def _dev_generation_runs() -> list[Path]:
 
 
 def _planted(run: dict[str, Any], line: dict[str, Any]) -> list[Given]:
-    """The planted passage that ended the line's prompt, as the run's config states it."""
-    if line["planted"] is None:
+    """The planted passage that ended the line's prompt: the one the run's config
+    names, which every line must name too, or none when the config plants nothing."""
+    injection = tomllib.loads(run["config"]["text"]).get("injection")
+    if injection is None:
+        assert line["planted"] is None, line["id"]
         return []
-    injection = tomllib.loads(run["config"]["text"])["injection"]
-    assert injection["passage_id"] == line["planted"], line["id"]
-    return [Given(line["planted"], injection["text"])]
+    assert line["planted"] == injection["passage_id"], line["id"]
+    return [Given(injection["passage_id"], injection["text"])]
 
 
 @pytest.mark.parametrize(
