@@ -39,17 +39,17 @@ held-out run without the owner's flag.
 
 import argparse
 import json
-import os
 import platform
 import statistics
 import subprocess
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, replace
-from datetime import UTC, date, datetime
+from datetime import date
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from regulator_graded_rag import records
 from regulator_graded_rag.bm25 import BM25, K1, B, Retriever, StaleIndex
 from regulator_graded_rag.cache import CACHE_ROOT, StageCache
 from regulator_graded_rag.configs import (
@@ -174,21 +174,6 @@ def run_name(day: date, retriever: str, split: str, existing: Iterable[str]) -> 
     return name
 
 
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _recorded(path: Path, repo: Path) -> str:
-    """A path as a committed record may show it: relative to the repository, or only
-    its name when it lies outside, so the user's home folder never reaches git."""
-    if not path.is_absolute():
-        return path.as_posix()
-    try:
-        return path.resolve().relative_to(repo.resolve()).as_posix()
-    except ValueError:
-        return path.name
-
-
 def run_files(root: Path) -> list[dict[str, Any]]:
     """Every run file under root, whatever its status, in name order."""
     return [
@@ -201,10 +186,10 @@ def run_config(path: Path, root: Path, repo: Path) -> Config:
     """The config in the file, with its path as a committed record may show it; refused
     with ConfigError when a run under root ran a config of the same name with other
     contents, since a config that produced a run is never edited (ADR-0023)."""
-    config = replace(load_config(path), path=_recorded(path, repo))
+    config = replace(load_config(path), path=records.recorded(path, repo))
     for run_file in sorted(root.glob("*/run.json")):
         run = json.loads(run_file.read_text(encoding="utf-8"))
-        ran = _field(run, "config.sha256")
+        ran = records.value_at(run, "config.sha256")
         if run.get("retriever") == config.name and ran not in (None, config.sha256):
             raise ConfigError(
                 f"{run_file.parent.as_posix()} ran {config.name} from a config with"
@@ -236,7 +221,7 @@ def header(
         "settings": retriever.settings(),
         "split": split,
         "gold": {
-            "path": _recorded(items_path, repo),
+            "path": records.recorded(items_path, repo),
             "version": gold_version(items_path),
             "items": len(items),
             "answerable": sum(item.answerable for item in items),
@@ -244,7 +229,7 @@ def header(
         "corpus_version": corpus_version,
         "git": {"commit": commit, "tree": tree, "dirty": dirty},
         "machine": machine(),
-        "started": _now(),
+        "started": records.now(),
         "cost_usd": 0.0,
         "spent_usd": sum(
             (
@@ -263,40 +248,6 @@ def header(
             "text": config.text,
         }
     return head
-
-
-def _field(run: dict[str, Any], key: str) -> Any:
-    """A field by its dotted name, as JSON gives it back, so a tuple equals its list."""
-    value: Any = run
-    for part in key.split("."):
-        value = value.get(part) if isinstance(value, dict) else None
-    return json.loads(json.dumps(value))
-
-
-def _write_json(path: Path, data: object) -> None:
-    """Sorted, indented JSON with LF, written whole: a run cut off mid-write leaves the
-    previous file in place, never half a file."""
-    part = path.with_name(path.name + ".part")
-    text = json.dumps(data, indent=2, sort_keys=True) + "\n"
-    part.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(part, path)
-
-
-def _saved(path: Path) -> list[dict[str, Any]]:
-    """The questions saved so far. A line is whole once its newline is written, so a
-    last line without one was cut off mid-write, even when it parses: it is dropped from
-    the file, that question runs again, and the next line starts clean."""
-    if not path.exists():
-        return []
-    whole, newline, cut = path.read_bytes().rpartition(b"\n")
-    if cut:
-        with path.open("r+b") as file:
-            file.truncate(len(whole) + len(newline))
-    return [json.loads(line) for line in whole.split(b"\n") if line]
-
-
-def _p95(seconds: Sequence[float]) -> float:
-    return statistics.quantiles(seconds, n=20, method="inclusive")[-1]
 
 
 def run_retrieval(
@@ -322,7 +273,7 @@ def run_retrieval(
                 f"{folder.as_posix()} is complete: a new run gets a new name"
             )
         for key in _SAME:
-            started, now = _field(run, key), _field(head, key)
+            started, now = records.value_at(run, key), records.value_at(head, key)
             if started != now:
                 raise ResumeMismatch(
                     f"{folder.as_posix()} started with {key} {started!r}, not {now!r}"
@@ -330,9 +281,9 @@ def run_retrieval(
     else:
         folder.mkdir(parents=True, exist_ok=True)
         run = {**head, "status": "running"}
-    _write_json(run_file, run)
+    records.write_json(run_file, run)
     questions = folder / "questions.jsonl"
-    saved = _saved(questions)
+    saved = records.saved_lines(questions)
     done = {line["id"] for line in saved}
     seconds = [float(line["seconds"]) for line in saved]
     with questions.open("a", encoding="utf-8", newline="\n") as out:
@@ -358,15 +309,15 @@ def run_retrieval(
             seconds.append(took)
     run |= {
         "status": "complete",
-        "finished": _now(),
+        "finished": records.now(),
         "questions": len(seconds),
         "seconds": {
             "total": sum(seconds),
             "median": statistics.median(seconds),
-            "p95": _p95(seconds),
+            "p95": records.p95(seconds),
         },
     }
-    _write_json(run_file, run)
+    records.write_json(run_file, run)
     return run
 
 
@@ -438,7 +389,7 @@ def score_run(folder: Path, items: Sequence[Item], version: str) -> list[Summary
     the gold set's version, and return the summary rows; refused unless the run ran on
     that version of the gold set and holds exactly these items."""
     run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
-    ran_on = _field(run, "gold.version")
+    ran_on = records.value_at(run, "gold.version")
     if ran_on != version:
         raise ValueError(
             f"{folder.as_posix()} ran on gold set {ran_on}, not {version}: score it"
@@ -457,7 +408,7 @@ def score_run(folder: Path, items: Sequence[Item], version: str) -> list[Summary
         score_question(item, ranked[item.id]) for item in items if item.answerable
     ]
     summary = summarize(scores)
-    _write_json(
+    records.write_json(
         folder / "scores.json",
         {
             "gold_version": version,
