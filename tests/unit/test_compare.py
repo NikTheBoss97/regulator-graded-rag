@@ -31,6 +31,7 @@ def make_run(
     run = {
         "status": "complete",
         "split": "dev",
+        "stage": "retrieval",
         "corpus_version": corpus,
         "gold": {"version": gold},
     }
@@ -44,6 +45,42 @@ def make_run(
         for i, r in enumerate(recalls)
     ]
     scores = {"gold_version": gold, "per_question": per_question, "summary": []}
+    (folder / "scores.json").write_text(json.dumps(scores), encoding="utf-8")
+    return folder
+
+
+def make_generation_run(
+    root: Path,
+    name: str,
+    supported: list[int | None],
+    raw_correct: list[int],
+    mode: str = "oracle",
+    sample: dict[str, object] | None = None,
+) -> Path:
+    """A complete, scored dev generation run whose questions alternate lookup and
+    table."""
+    folder = root / name
+    folder.mkdir()
+    run = {
+        "status": "complete",
+        "split": "dev",
+        "stage": "generation",
+        "mode": mode,
+        "sample": sample,
+        "corpus_version": "c" * 64,
+        "gold": {"version": "g" * 64},
+    }
+    (folder / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    per_question = [
+        {
+            "id": f"Q{i:03}",
+            "type": "lookup" if i % 2 == 0 else "table",
+            "supported": s,
+            "raw_correct": r,
+        }
+        for i, (s, r) in enumerate(zip(supported, raw_correct, strict=True))
+    ]
+    scores = {"gold_version": "g" * 64, "per_question": per_question, "summary": []}
     (folder / "scores.json").write_text(json.dumps(scores), encoding="utf-8")
     return folder
 
@@ -246,3 +283,43 @@ def test_main_compares_on_the_metric_asked_for(
     )
     assert record["mean"] == 0.5
     assert "precision@10 on 20 answerable questions" in capsys.readouterr().out
+
+
+def test_supported_verdicts_are_compared_like_recall(tmp_path: Path) -> None:
+    # A generation run's main number is a 0 or 1 per question, tested like recall.
+    a = make_generation_run(tmp_path, "a", [0, 0, 1, 0], [1, 1, 1, 0])
+    b = make_generation_run(tmp_path, "b", [1, 1, 1, 0], [1, 1, 1, 0])
+    c = compare(a, b, "supported")
+    assert (c.n, c.mean, c.improved, c.regressed) == (4, 0.5, ("Q000", "Q001"), ())
+    assert write_comparison(tmp_path / "out", c).name == "a--b--supported.json"
+
+
+def test_a_closed_book_run_is_not_compared_on_the_supported_verdict(
+    tmp_path: Path,
+) -> None:
+    # A closed-book run has no supported verdict, but its raw accuracy compares.
+    a = make_generation_run(tmp_path, "a", [None] * 4, [0, 1, 0, 1], "closed_book")
+    b = make_generation_run(tmp_path, "b", [1, 1, 0, 1], [1, 1, 0, 1])
+    with pytest.raises(ValueError, match="closed-book"):
+        compare(a, b, "supported")
+    assert compare(a, b, "raw_accuracy").mean == 0.25
+
+
+def test_a_metric_of_the_other_stage_is_refused(tmp_path: Path) -> None:
+    ra, rb = (make_run(tmp_path, name, [0.0, 1.0]) for name in ("ra", "rb"))
+    ga, gb = (make_generation_run(tmp_path, n, [0, 1], [0, 1]) for n in ("ga", "gb"))
+    with pytest.raises(ValueError, match="ra is a retrieval run"):
+        compare(ra, rb, "supported")
+    with pytest.raises(ValueError, match="ga is a generation run"):
+        compare(ga, gb, "recall10")
+    with pytest.raises(ValueError, match="gb is a generation run"):
+        compare(ra, gb)
+
+
+def test_a_sample_run_is_not_compared(tmp_path: Path) -> None:
+    # A sample's numbers would read as the split's: only full runs are compared.
+    a = make_generation_run(tmp_path, "a", [0, 1], [0, 1])
+    sample = {"seed": "s", "size": 2, "ids": ["Q000", "Q001"]}
+    b = make_generation_run(tmp_path, "b", [1, 1], [1, 1], sample=sample)
+    with pytest.raises(ValueError, match="b ran on a sample"):
+        compare(a, b, "supported")

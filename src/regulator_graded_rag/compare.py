@@ -1,13 +1,16 @@
 # Author: Nicola Antonello
 """Compare two runs on the same questions (ADR-0012, ADR-0024, ADR-0025).
 
-Usage: python -m regulator_graded_rag.compare A B [--metric recall10|precision10|mrr]
-[--runs DIR] [--out DIR], from the repository root. A and B are run folders under
-eval/runs.
+Usage: python -m regulator_graded_rag.compare A B
+[--metric recall10|precision10|mrr|supported|raw_accuracy] [--runs DIR] [--out DIR],
+from the repository root. A and B are run folders under eval/runs.
 
 On the answerable questions both runs scored, it gives the mean difference (B minus A)
 in section recall@10, a first stage's main number, or in precision@10, a reranker's
-(--metric precision10), or in MRR (--metric mrr), with a 95% t-interval, and the
+(--metric precision10), or in MRR (--metric mrr); for two generation runs, in the
+supported verdict, a generator's main number (--metric supported), or in raw verdict
+accuracy, the number closed-book runs compare (--metric raw_accuracy). Only full runs of
+the metric's stage are compared. It gives a 95% t-interval, and the
 two-sided p-value of a paired randomization test: 100,000 random sign flips of the
 per-question differences, drawn from a committed seed, so the same draws can be
 regenerated. Results by question type are description only: the test is on the main
@@ -36,14 +39,31 @@ PAIRED_SEED = "phase-3-paired-2026-11-25"
 DRAWS = 100_000
 RUNS = Path("eval/runs")
 COMPARISONS = Path("eval/comparisons")
-# The numbers a comparison tests, with their names in a report and their place in a
-# scores file's question row: section recall@10, a first stage's main number
-# (ADR-0012); precision@10, a reranker's (ADR-0025); and MRR, reported beside it.
-METRICS = {"recall10": "section recall@10", "precision10": "precision@10", "mrr": "MRR"}
+# The numbers a comparison tests, with their names in a report, their place in a scores
+# file's question row and the stage whose runs they compare: section recall@10, a first
+# stage's main number (ADR-0012); precision@10, a reranker's (ADR-0025); MRR, reported
+# beside it; the supported verdict, a generator's main number; and raw verdict accuracy,
+# which closed-book runs compare (ADR-0024).
+METRICS = {
+    "recall10": "section recall@10",
+    "precision10": "precision@10",
+    "mrr": "MRR",
+    "supported": "supported verdict",
+    "raw_accuracy": "raw verdict accuracy",
+}
 _FIELDS = {
     "recall10": ("recall", "10"),
     "precision10": ("precision10",),
     "mrr": ("rr",),
+    "supported": ("supported",),
+    "raw_accuracy": ("raw_correct",),
+}
+_STAGES = {
+    "recall10": "retrieval",
+    "precision10": "retrieval",
+    "mrr": "retrieval",
+    "supported": "generation",
+    "raw_accuracy": "generation",
 }
 
 
@@ -186,10 +206,28 @@ def scores(folder: Path, metric: str) -> dict[str, tuple[str, float]]:
 
 def compare(a: Path, b: Path, metric: str = "recall10") -> Comparison:
     """B against A on the answerable questions both scored, on one of METRICS; refused
-    unless both are complete dev runs on the same corpus and gold set."""
+    unless both are complete dev runs of the metric's stage on all the questions, on
+    the same corpus and gold set. A closed-book run has no supported verdict to
+    compare."""
     if metric not in METRICS:
         raise ValueError(f"a comparison tests {' or '.join(METRICS)}, not {metric}")
     run_a, run_b = _dev_run(a), _dev_run(b)
+    for folder, run in ((a, run_a), (b, run_b)):
+        if run["stage"] != _STAGES[metric]:
+            raise ValueError(
+                f"{folder.name} is a {run['stage']} run, and {METRICS[metric]} compares"
+                f" {_STAGES[metric]} runs"
+            )
+        if run.get("sample"):
+            raise ValueError(
+                f"{folder.name} ran on a sample of the questions: only full runs are"
+                " compared"
+            )
+        if metric == "supported" and run["mode"] == "closed_book":
+            raise ValueError(
+                f"{folder.name} ran closed-book, which has no supported verdict:"
+                " compare its raw_accuracy"
+            )
     for field, key in (
         ("corpus version", ("corpus_version",)),
         ("gold set version", ("gold", "version")),
@@ -294,7 +332,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--metric",
         choices=sorted(METRICS),
         default="recall10",
-        help="the number the test is on: precision10 for a reranker (ADR-0025)",
+        help=(
+            "the number the test is on: precision10 for a reranker (ADR-0025),"
+            " supported or raw_accuracy for a generator"
+        ),
     )
     parser.add_argument("--runs", type=Path, default=RUNS)
     parser.add_argument("--out", type=Path, default=COMPARISONS)
