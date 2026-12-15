@@ -33,6 +33,7 @@ def _check(text: str) -> QuoteCheck:
         ("‘so’", "'so'"),
         ("a–b", "a-b"),
         ("a—b", "a-b"),
+        ("a−b", "a-b"),
         ("a \n\t b", "a b"),
         ("  a b  ", "a b"),
     ],

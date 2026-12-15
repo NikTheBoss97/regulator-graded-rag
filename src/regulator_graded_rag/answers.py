@@ -6,9 +6,10 @@ three quotes are checked, and a quote is verified when the passage it names was 
 the prompt and its text, after a light cleanup of both, is one continuous span of that
 passage with at least five of its words after the passage's first line, the section
 heading every passage repeats. The cleanup removes soft hyphens, straightens curly quotes,
-turns en and em dashes into hyphens and collapses whitespace; capitals and every other
-character must match. In oracle and end-to-end runs a yes or no with no verified quote
-becomes not_covered, and the record keeps both; closed-book runs keep the raw verdict.
+turns en and em dashes and the minus sign into hyphens and collapses whitespace; capitals
+and every other character must match. In oracle and end-to-end runs a yes or no with no
+verified quote becomes not_covered, and the record keeps both; closed-book runs keep the
+raw verdict.
 """
 
 import json
@@ -34,6 +35,7 @@ _MARKS = str.maketrans(
         "”": '"',
         "–": "-",
         "—": "-",
+        "−": "-",
     }
 )
 
