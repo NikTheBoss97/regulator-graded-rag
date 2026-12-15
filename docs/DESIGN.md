@@ -247,11 +247,16 @@ candidates, smallest first, each an experiment against the first
 - Qwen3.6-35B-A3B, a mixture-of-experts model whose experts stay in RAM.
 
 All five run on llama.cpp release b13171, its Windows build for CUDA, which the run
-command starts on localhost with one slot, no prompt cache and a fixed seed.
+command starts on localhost with one slot, no prompt cache and a fixed seed. The
+highest supported verdict among the candidates that beat the baseline wins, and
+reasoning and the number of passages are then tested on the winner
+([ADR-0028](adr/0028-choosing-the-generator-and-the-claude-comparison.md)).
 
 **Claude is the paid comparison.** Haiku 5.5, Sonnet 5.5 and Opus 5.5 each answer the
-dev questions once, through the same interface and in the same format, by the Batch
-API. Every run pins the full model ID.
+dev questions once in all three modes, through the same interface and in the same
+format, by the Batch API. Each runs at its lowest thinking, after a five-question pilot
+([ADR-0028](adr/0028-choosing-the-generator-and-the-claude-comparison.md)). Every run
+pins the full model ID.
 
 **What the generator receives**
 ([ADR-0027](adr/0027-the-answer-contract-and-the-quote-check.md)). A fixed system prompt
@@ -448,12 +453,14 @@ never edited by hand.
 ### Budget
 
 The whole project spends under $25 on model calls and hosting. Evaluation runs use the
-Batch API at half price. At the 2026-11-06 prices, one 150-question dev run costs about
-$0.07 on Haiku 5.5, $1.35 on Sonnet 5.5 and $2.70 on Opus 5.5, so the comparison costs
-about $4.12. These figures assume 4,000 input and 1,000 output tokens per question,
-which a five-question pilot measures first. Every paid run states its estimate from the
-live price page and the running total, stops at a hard cap, and needs the owner's
-go-ahead. Spent so far: $0.
+Batch API at half price. At the 2026-12-15 prices, Claude's comparison on the 250 dev
+questions in all three modes, each model at its lowest thinking, is estimated at about
+$14: $0.19 on Haiku 5.5, $3.86 on Sonnet 5.5 and $9.98 on Opus 5.5
+([ADR-0028](adr/0028-choosing-the-generator-and-the-claude-comparison.md)). A
+five-question pilot, capped at $1, measures the tokens first, and the estimate is redone
+from it before any full batch. Every paid run states its estimate from the live price
+page and the running total, and needs the owner's go-ahead. It stops at a hard cap that
+counts every batch sent but not yet fetched at its worst case. Spent so far: $0.
 
 ## Code, tests and CI
 
@@ -529,10 +536,12 @@ generation lands with its experiment record, in any phase.
 
 Each is made when its phase starts, with options and an ADR:
 
-- **Phase 4:** the generator model, the number of passages in the prompt, and the
-  thinking setting for Claude. The server is llama.cpp
-  ([ADR-0026](adr/0026-llama-cpp-and-five-local-candidates.md)), and the prompt is fixed
-  by [ADR-0027](adr/0027-the-answer-contract-and-the-quote-check.md).
+- **Phase 4:** the generator model and the number of passages in the prompt, which
+  experiments E9 to E14 settle by the rules of
+  [ADR-0028](adr/0028-choosing-the-generator-and-the-claude-comparison.md). The server
+  ([ADR-0026](adr/0026-llama-cpp-and-five-local-candidates.md)), the prompt
+  ([ADR-0027](adr/0027-the-answer-contract-and-the-quote-check.md)) and Claude's
+  thinking setting (ADR-0028) are decided.
 - **End of phase 4:** whether the held-out split runs then or after phase 5.
 - **Phase 5:** which improvements to try, chosen from the dev failure analysis.
 - **Phase 6:** where the demo is hosted and which model serves it, the guardrails, and
@@ -580,3 +589,4 @@ Each is made when its phase starts, with options and an ADR:
 - [ADR-0025: Rerankers judged by precision@10](adr/0025-rerankers-judged-by-precision-at-10.md)
 - [ADR-0026: llama.cpp and five local candidates](adr/0026-llama-cpp-and-five-local-candidates.md)
 - [ADR-0027: The answer contract and the quote check](adr/0027-the-answer-contract-and-the-quote-check.md)
+- [ADR-0028: Choosing the generator and the Claude comparison](adr/0028-choosing-the-generator-and-the-claude-comparison.md)
