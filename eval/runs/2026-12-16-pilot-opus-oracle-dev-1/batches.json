@@ -1,0 +1,23 @@
+[
+  {
+    "cost_usd": 0.17344,
+    "counts": {
+      "canceled": 0,
+      "errored": 0,
+      "expired": 0,
+      "processing": 0,
+      "succeeded": 5
+    },
+    "id": "msgbatch_01XGEYCEKuKYApv9uM13Qc8C",
+    "requests": [
+      "22-0048-Q4",
+      "24-0007-Q1",
+      "24-0058-Q1",
+      "25-0013-Q2",
+      "25-0043-Q1"
+    ],
+    "seconds": 112.934024,
+    "sent": "2026-12-16T17:48:36+00:00",
+    "worst_usd": 0.323968
+  }
+]

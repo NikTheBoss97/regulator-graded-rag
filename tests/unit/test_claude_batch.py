@@ -29,15 +29,17 @@ from regulator_graded_rag.claude_batch import (
     worst_case_usd,
 )
 from regulator_graded_rag.configs import ConfigError
+from regulator_graded_rag.contexts import Context
 from regulator_graded_rag.generation import question_line
 from regulator_graded_rag.generation_configs import Claude
-from regulator_graded_rag.prompts import SCHEMA, build_prompt
+from regulator_graded_rag.prompts import SCHEMA, Given, build_prompt
 from regulator_graded_rag.records import spent_usd
 from tests.unit.test_generation import (
     ASK,
     CONTEXT,
     ITEMS,
     PROMPT,
+    item,
     lines,
     write_config,
     write_gold,
@@ -66,8 +68,16 @@ HAIKU = Facts(
 CLAUDE = Claude("claude-haiku-5-5", "disabled", "medium", 2048)
 REQUEST = request(ASK.id, PROMPT, CLAUDE)
 IDS = [it.id for it in ITEMS]
-# What the recorded success cost at FACTS's prices: 1,234 tokens in, 56 out.
-EACH = (1_234 * 1.0 + 56 * 5.0) / 1_000_000
+# The recorded success is Opus's end-to-end answer to 24-0007-Q1 in the Claude pilot,
+# a thinking block and then the text. Its context holds the item's question and the
+# text the index holds for the passage it quotes.
+RECORDED = json.loads((FIXTURES / "succeeded_context.json").read_text(encoding="utf-8"))
+RECORDED_GIVEN = [Given(p["passage_id"], p["text"]) for p in RECORDED["given"]]
+RECORDED_ASK = item(RECORDED["id"], RECORDED["question"])
+RECORDED_PROMPT = build_prompt(RECORDED["mode"], RECORDED_ASK.question, RECORDED_GIVEN)
+RECORDED_CONTEXT = Context(tuple(RECORDED_GIVEN), ())
+# What the recorded success cost at FACTS's prices: 5,686 tokens in, 364 out.
+EACH = (5_686 * 1.0 + 364 * 5.0) / 1_000_000
 
 
 def recorded(kind: str, custom_id: str = ASK.id) -> dict[str, Any]:
@@ -457,7 +467,7 @@ def test_a_models_file_states_every_fact(
 @pytest.mark.parametrize(
     ("kind", "outcome", "stop", "verdict", "tokens"),
     [
-        ("succeeded", "answer", "end_turn", "yes", (1_234, 56)),
+        ("succeeded", "answer", "end_turn", "no", (5_686, 364)),
         ("refusal", "refusal", "refusal", None, (1_234, 3)),
         ("cut_off", "format_failure", "max_tokens", None, (1_234, 2_048)),
         ("errored", "format_failure", "errored", None, (0, 0)),
@@ -468,7 +478,8 @@ def test_a_recorded_result_replays_to_its_question_line(
     kind: str, outcome: str, stop: str, verdict: str | None, tokens: tuple[int, int]
 ) -> None:
     result = recorded(kind)
-    line = question_line(ASK, PROMPT, CONTEXT, reply_of(result, FACTS))
+    reply = reply_of(result, FACTS)
+    line = question_line(RECORDED_ASK, RECORDED_PROMPT, RECORDED_CONTEXT, reply)
     assert (line["outcome"], line["stop"], line["final_verdict"]) == (
         outcome,
         stop,
@@ -484,9 +495,11 @@ def test_a_recorded_result_replays_to_its_question_line(
 
 
 def test_a_verified_quote_replays_as_verified() -> None:
-    line = question_line(ASK, PROMPT, CONTEXT, reply_of(recorded("succeeded"), FACTS))
+    # The answer's thinking block is not its text: only the text block is read.
+    reply = reply_of(recorded("succeeded"), FACTS)
+    line = question_line(RECORDED_ASK, RECORDED_PROMPT, RECORDED_CONTEXT, reply)
     assert line["order_kept"] is True
-    assert [check["reason"] for check in line["checks"]] == [None]
+    assert [check["reason"] for check in line["checks"]] == [None, None]
 
 
 def test_the_measured_ratio_is_a_tenth_above_the_largest(tmp_path: Path) -> None:
@@ -690,7 +703,7 @@ def test_a_claude_run_records_each_answer_with_its_cost(
     assert fake.sent == [IDS]
     [folder] = (tmp_path / "runs").iterdir()
     run = run_file(folder)
-    each = (1_234 * 0.05 + 56 * 0.25) / 1_000_000
+    each = (5_686 * 0.05 + 364 * 0.25) / 1_000_000
     assert (run["status"], run["questions"], run["pending_usd"]) == ("complete", 3, 0.0)
     assert run["cost_usd"] == pytest.approx(3 * each)
     prices = {"input": 0.05, "output": 0.25, "up_to": 100_000, "source": PRICES}
