@@ -1,0 +1,28 @@
+{
+  "custom_id": "99-0001-Q1",
+  "result": {
+    "type": "succeeded",
+    "message": {
+      "id": "msg_fixture_succeeded",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-haiku-5-5",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"quotes\": [{\"passage_id\": \"171.8:1\", \"text\": \"a packaging, other than a vessel or a barge\"}], \"explanation\": \"A cargo tank is a packaging other than a vessel or a barge, so it is a bulk packaging.\", \"verdict\": \"yes\"}"
+        }
+      ],
+      "stop_reason": "end_turn",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 1234,
+        "output_tokens": 56,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "service_tier": "batch"
+      }
+    }
+  }
+}

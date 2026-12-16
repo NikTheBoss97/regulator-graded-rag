@@ -1,0 +1,27 @@
+{
+  "custom_id": "99-0001-Q1",
+  "result": {
+    "type": "succeeded",
+    "message": {
+      "id": "msg_fixture_refusal",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-haiku-5-5",
+      "content": [],
+      "stop_reason": "refusal",
+      "stop_sequence": null,
+      "stop_details": {
+        "type": "refusal",
+        "category": "general_harms",
+        "explanation": "A hand-written fixture's explanation."
+      },
+      "usage": {
+        "input_tokens": 1234,
+        "output_tokens": 3,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "service_tier": "batch"
+      }
+    }
+  }
+}

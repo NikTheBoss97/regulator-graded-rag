@@ -1,0 +1,32 @@
+# Author: Nicola Antonello
+# Each Claude model's Batch API prices in USD per million tokens, the input tokens a
+# price holds to (0 when there is no limit) and its training data cutoff, with the
+# pages that state them, read on the day the batches are sent (ADR-0028). The generate
+# command refuses this file unless every model was checked that day.
+
+[claude-haiku-5-5]
+input = 0.05
+output = 0.25
+up_to = 100_000
+cutoff = "2026-06"
+checked = 2026-12-16
+prices_source = "https://platform.claude.com/docs/en/about-claude/pricing"
+cutoff_source = "https://platform.claude.com/docs/en/models/overview"
+
+[claude-sonnet-5-5]
+input = 1.0
+output = 5.0
+up_to = 0
+cutoff = "2026-06"
+checked = 2026-12-16
+prices_source = "https://platform.claude.com/docs/en/about-claude/pricing"
+cutoff_source = "https://platform.claude.com/docs/en/models/overview"
+
+[claude-opus-5-5]
+input = 2.0
+output = 10.0
+up_to = 0
+cutoff = "2026-06"
+checked = 2026-12-16
+prices_source = "https://platform.claude.com/docs/en/about-claude/pricing"
+cutoff_source = "https://platform.claude.com/docs/en/models/overview"
