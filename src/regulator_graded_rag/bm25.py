@@ -16,8 +16,10 @@ alike; unlike Lucene, which stores a passage's length in one byte, it uses exact
 so its scores match bm25s's, not Lucene's own. k1 is 1.2 and b 0.75, Lucene's and
 Elasticsearch's defaults, fixed before any dev run. Postgres's english configuration
 splits and stems the question as it did the passages, and an index built with another
-configuration is refused. Every number is double precision, and ties are broken in
-corpus order, so a rerun on another machine gives the same ranking.
+configuration is refused. Every number is double precision, and each passage's terms are
+added in lexeme order, so passages with the same terms score exactly alike whatever plan
+Postgres picks. Ties are broken in corpus order, so a rerun on another machine gives the
+same ranking.
 """
 
 from dataclasses import dataclass
@@ -31,6 +33,9 @@ from regulator_graded_rag.index import CONFIG, SCHEMA, index_label
 K1 = 1.2
 B = 0.75
 
+# Grouped by the ordinal alone, on which p.id depends, so the sort that the lexeme order
+# needs starts with an integer; grouped by p.id as well, Postgres 18 sorted on the text ID
+# and a search took about half as long again.
 _SEARCH = """
 WITH q AS (
   SELECT lexeme, cardinality(positions) AS qtf
@@ -40,14 +45,15 @@ SELECT p.id,
        sum(q.qtf * ln(1 + (s.n - d.df + 0.5) / (d.df + 0.5))
            * t.tf / (t.tf + %(k1)s::double precision
                      * (1 - %(b)s::double precision
-                        + %(b)s::double precision * l.length / s.avgdl))) AS score
+                        + %(b)s::double precision * l.length / s.avgdl))
+           ORDER BY q.lexeme COLLATE "C") AS score
 FROM q
 JOIN {s}.df d USING (lexeme)
 JOIN {s}.terms t USING (lexeme)
 JOIN {s}.lengths l USING (ordinal)
 JOIN {s}.passages p USING (ordinal)
 CROSS JOIN {s}.stats s
-GROUP BY p.ordinal, p.id
+GROUP BY p.ordinal
 ORDER BY score DESC, p.ordinal
 LIMIT %(k)s
 """

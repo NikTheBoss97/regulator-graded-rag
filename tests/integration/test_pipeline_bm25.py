@@ -1,5 +1,6 @@
 # Author: Nicola Antonello
 import json
+import math
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,15 @@ from regulator_graded_rag.review import Record
 Conn = psycopg.Connection[tuple[Any, ...]]
 REPO = Path(__file__).resolve().parents[2]
 BASELINE = REPO / "eval" / "runs" / "2026-11-24-bm25-dev-1"
+
+
+def assert_same_ranking(hits: list[Hit], stored: list[list[Any]], item_id: str) -> None:
+    # The passages and their order equal the run's exactly, and the scores to a relative
+    # 1e-12: adding each passage's terms in lexeme order moved some scores in their last
+    # bits (ADR-0023's amendment of 2026-12-16).
+    assert [h.passage_id for h in hits] == [p for p, _ in stored], item_id
+    for h, (_, score) in zip(hits, stored, strict=True):
+        assert math.isclose(h.score, score, rel_tol=1e-12), (item_id, h.passage_id)
 
 
 def test_the_bm25_config_reproduces_the_committed_baseline(
@@ -46,9 +56,10 @@ def test_the_bm25_config_reproduces_the_committed_baseline(
         cache=StageCache(tmp_path),
         schema=test_index,
     )
+    searched = {}
     for item in items:
-        hits = pipeline.search(item.question, DEPTH)
-        assert [[h.passage_id, h.score] for h in hits] == committed[item.id], item.id
+        searched[item.id] = pipeline.search(item.question, DEPTH)
+        assert_same_ranking(searched[item.id], committed[item.id], item.id)
 
     # The cache file gives the real scores back: a pipeline over it never searches.
     bm25 = BM25(db, corpus_version=version, schema=test_index)
@@ -68,8 +79,7 @@ def test_the_bm25_config_reproduces_the_committed_baseline(
         code=code_digest(),
     )
     for item in items:
-        hits = again.search(item.question, DEPTH)
-        assert [[h.passage_id, h.score] for h in hits] == committed[item.id], item.id
+        assert again.search(item.question, DEPTH) == searched[item.id], item.id
 
 
 def test_a_rebuilt_index_gives_bm25_a_new_identity(
