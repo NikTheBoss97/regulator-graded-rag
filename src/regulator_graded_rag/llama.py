@@ -571,6 +571,18 @@ class LlamaServer:
                 )
             time.sleep(POLL_SECONDS)
 
+    def recorded(self, value: Any) -> Any:
+        """The value with the binary's and the model's paths, wherever its strings hold
+        them, spelled as a run records them: relative to the repository, or by name
+        only, so the home folder never reaches a record. The server repeats the -m
+        argument wherever it names its model: in /props and in every reply."""
+        paths = {
+            spelled: records.recorded(path, REPO)
+            for path in (self.binary, self.model)
+            for spelled in (str(path), path.as_posix())
+        }
+        return _replaced(value, paths)
+
     def _stop(self) -> None:
         process, self._process = self._process, None
         if process is None or process.poll() is not None:
@@ -621,11 +633,6 @@ class LlamaGenerator:
         line, the server's /props and the GPUs. A path is kept relative to the
         repository, or by name only, so the home folder never reaches a record."""
         server = self.server
-        paths = {
-            spelled: records.recorded(path, REPO)
-            for path in (server.binary, server.model)
-            for spelled in (str(path), path.as_posix())
-        }
         return {
             "llama_cpp": self._build,
             "model": {
@@ -634,8 +641,8 @@ class LlamaGenerator:
                 "file": self.llama.file,
                 "sha256": self.llama.sha256,
             },
-            "command": _replaced(server.command, paths),
-            "props": _replaced(server.props, paths),
+            "command": server.recorded(server.command),
+            "props": server.recorded(server.props),
             "gpus": gpus(),
         }
 
