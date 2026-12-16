@@ -3,26 +3,50 @@
 each zip matches its pin, extracted only inside its folder, and used only while every
 installed file matches the record its install wrote."""
 
+import copy
 import hashlib
 import io
+import json
+import re
+import subprocess
 import zipfile
+from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
+from typing import Any, BinaryIO
 
 import pytest
 
-from regulator_graded_rag import llama
+from regulator_graded_rag import generate, llama
 from regulator_graded_rag.configs import ConfigError
+from regulator_graded_rag.generation import Reply
+from regulator_graded_rag.generation_configs import Llama
 from regulator_graded_rag.llama import (
+    HOST,
     PIN,
+    PORT,
     Asset,
     BuildMismatch,
     BuildMissing,
+    LlamaGenerator,
+    LlamaServer,
     Pin,
+    PortInUse,
+    ServerFailed,
+    UnexpectedReasoning,
+    WrongModel,
+    chat_request,
     download_file,
+    gpus,
     install,
     load_pin,
+    server_command,
+    too_long,
+    verdict_logprobs,
     verified_binary,
 )
+from regulator_graded_rag.prompts import SCHEMA, Given, build_prompt
+from tests.unit.test_generation import ITEMS, write_config, write_gold
 
 
 def zip_bytes(members: dict[str, bytes]) -> bytes:
@@ -243,3 +267,436 @@ def test_a_download_streams_to_its_file(tmp_path: Path) -> None:
     dest = tmp_path / "dest.zip.part"
     download_file(source.as_uri(), dest)
     assert dest.read_bytes() == SERVER_ZIP
+
+
+# The server and the local generator. The fixtures follow the pinned server's README
+# and source until real replies replace them.
+FIXTURES = Path(__file__).parent / "fixtures" / "llama"
+REPLY: dict[str, Any] = json.loads(
+    (FIXTURES / "reply.json").read_text(encoding="utf-8")
+)
+PROPS: dict[str, Any] = json.loads(
+    (FIXTURES / "props.json").read_text(encoding="utf-8")
+)
+LLAMA = Llama(
+    repo="ggml-org/Qwen3.5-4B-GGUF",
+    revision="8d43d974efc48399cb58957ad49c8b26bf5a109c",
+    file="Qwen3.5-4B-Q4_K_M.gguf",
+    sha256="217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14",
+    family="qwen",
+    context=32768,
+    gpu_layers=99,
+    cpu_moe=False,
+    max_tokens=1024,
+    reasoning_budget=0,
+    seed=0,
+    cutoff="",
+    cutoff_source="model card at the pinned revision: none stated",
+)
+BINARY = Path(".cache/llama/b1/bin/llama-server.exe")
+# The Hugging Face cache keeps the model under the owner's home folder.
+MODEL = (
+    Path.home()
+    / ".cache/huggingface/hub/models--ggml-org--Qwen3.5-4B-GGUF/snapshots"
+    / LLAMA.revision
+    / LLAMA.file
+)
+BUILD = {
+    "commit": "0" * 40,
+    "tag": "b1",
+    "llama-b1-bin.zip": "a" * 64,
+    "llama-server.exe": "b" * 64,
+}
+GPUS = [{"name": "NVIDIA GeForce RTX 4060 Laptop GPU", "driver": "621.47"}]
+PROMPT = build_prompt(
+    "oracle",
+    "Is a cargo tank a bulk packaging?",
+    [
+        Given(
+            "171.8:1",
+            "§ 171.8 Definitions.\nBulk packaging means a packaging, other than a"
+            " vessel or a barge.",
+        )
+    ],
+)
+
+
+class Server:
+    """llama-server's stand-in: each path answers with its route, a reply or a function
+    of the request's body, and every request is kept."""
+
+    def __init__(self, routes: Mapping[str, Any]) -> None:
+        self.routes = dict(routes)
+        self.asked: list[tuple[str, Any]] = []
+
+    def __call__(self, path: str, body: Mapping[str, Any] | None) -> tuple[int, Any]:
+        self.asked.append((path, body))
+        route = self.routes[path]
+        return route(body) if callable(route) else (200, route)
+
+    def bodies(self, path: str) -> list[Any]:
+        return [body for asked, body in self.asked if asked == path]
+
+
+class Process:
+    """A started server's stand-in: it runs until it is stopped, or ends with a code."""
+
+    def __init__(self, code: int | None = None) -> None:
+        self.code = code
+        self.stopped = False
+
+    def poll(self) -> int | None:
+        return self.code
+
+    def terminate(self) -> None:
+        self.stopped = True
+
+    def kill(self) -> None:
+        self.stopped = True
+
+    def wait(self, timeout: float | None = None) -> int:
+        return 0
+
+
+def ready(model: Path = MODEL) -> dict[str, Any]:
+    """The routes of a server that has loaded the model."""
+    return {"/health": {"status": "ok"}, "/props": {**PROPS, "model_path": str(model)}}
+
+
+def closed(host: str, port: int) -> bool:
+    return False
+
+
+def started(
+    tmp_path: Path, server: Server, config: Llama = LLAMA, *, binary: Path = BINARY
+) -> LlamaServer:
+    return LlamaServer(
+        binary,
+        MODEL,
+        config,
+        log=tmp_path / "server.log",
+        http=server,
+        spawn=lambda command, log: Process(),
+        port_open=closed,
+    )
+
+
+def ask(
+    tmp_path: Path,
+    reply: Mapping[str, Any],
+    config: Llama = LLAMA,
+    more: Mapping[str, Any] | None = None,
+) -> tuple[Reply, Server]:
+    """The generator's reply to PROMPT when the server sends this reply, and the
+    server."""
+    server = Server({**ready(), "/v1/chat/completions": reply, **(more or {})})
+    with started(tmp_path, server, config) as running:
+        return LlamaGenerator(running, config, BUILD).answer(PROMPT), server
+
+
+def strings(value: object) -> Iterator[str]:
+    """Every string in a record, keys included."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for key, inner in value.items():
+            yield from strings(key)
+            yield from strings(inner)
+    elif isinstance(value, list | tuple):
+        for inner in value:
+            yield from strings(inner)
+
+
+def test_the_server_command_is_stated_in_full() -> None:
+    assert (HOST, PORT) == ("127.0.0.1", 18080)
+    command = server_command(BINARY, MODEL, LLAMA)
+    assert command[:3] == [str(BINARY), "-m", str(MODEL)]
+    assert command[3:] == [
+        *("--host", "127.0.0.1", "--port", "18080", "--no-webui", "--fit", "off"),
+        *("-c", "32768", "-ngl", "99", "-np", "1", "--no-cache-prompt"),
+        *("--temp", "0", "--seed", "0", "--reasoning-format", "deepseek"),
+        *("--reasoning-budget", "0"),
+    ]
+    moe = replace(LLAMA, cpu_moe=True, reasoning_budget=2048)
+    assert server_command(BINARY, MODEL, moe)[-3:] == [
+        "--reasoning-budget",
+        "2048",
+        "--cpu-moe",
+    ]
+
+
+def test_a_server_already_on_the_port_is_refused(tmp_path: Path) -> None:
+    def spawn(command: list[str], log: BinaryIO) -> Process:
+        pytest.fail("a second server was started")
+
+    taken = LlamaServer(
+        BINARY,
+        MODEL,
+        LLAMA,
+        log=tmp_path / "server.log",
+        http=Server(ready()),
+        spawn=spawn,
+        port_open=lambda host, port: (host, port) == (HOST, PORT),
+    )
+    with pytest.raises(PortInUse, match="18080"), taken:
+        pytest.fail("the run went on beside another server")
+
+
+def test_props_naming_another_model_is_refused(tmp_path: Path) -> None:
+    process = Process()
+    other = {**ready(), "/props": {**PROPS, "model_path": "D:/models/other.gguf"}}
+    server = LlamaServer(
+        BINARY,
+        MODEL,
+        LLAMA,
+        log=tmp_path / "server.log",
+        http=Server(other),
+        spawn=lambda command, log: process,
+        port_open=closed,
+    )
+    with pytest.raises(WrongModel, match="other.gguf"), server:
+        pytest.fail("the run went on with another model")
+    assert process.stopped
+
+
+def test_a_server_that_stops_while_loading_is_refused(tmp_path: Path) -> None:
+    log = tmp_path / "logs" / "server.log"
+    server = LlamaServer(
+        BINARY,
+        MODEL,
+        LLAMA,
+        log=log,
+        http=Server({"/health": lambda body: (503, {"error": {"code": 503}})}),
+        spawn=lambda command, log: Process(code=1),
+        port_open=closed,
+    )
+    with pytest.raises(ServerFailed, match="exit code 1"), server:
+        pytest.fail("the run went on without a server")
+    assert log.exists()
+
+
+def test_recorded_paths_never_hold_the_home_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(llama, "gpus", lambda: GPUS)
+    binary = tmp_path / "bin" / "llama-server.exe"
+    # The server names its model by the -m argument, which any field of /props may
+    # repeat, inside a longer text too.
+    echoed = {"model_alias": str(MODEL), "note": f"loaded {MODEL.as_posix()} at start"}
+    routes = {**ready(), "/props": {**ready()["/props"], **echoed}}
+    with started(tmp_path, Server(routes), binary=binary) as running:
+        identity = LlamaGenerator(running, LLAMA, BUILD).identity()
+    home = (str(Path.home()), Path.home().as_posix())
+    assert [text for text in strings(identity) if any(h in text for h in home)] == []
+    assert identity["command"][:3] == ["llama-server.exe", "-m", LLAMA.file]
+    props = identity["props"]
+    assert (props["model_path"], props["model_alias"]) == (LLAMA.file, LLAMA.file)
+    assert props["note"] == f"loaded {LLAMA.file} at start"
+    assert (identity["llama_cpp"], identity["gpus"]) == (BUILD, GPUS)
+    assert identity["model"] == {
+        "repo": LLAMA.repo,
+        "revision": LLAMA.revision,
+        "file": LLAMA.file,
+        "sha256": LLAMA.sha256,
+    }
+
+
+def test_the_gpu_is_named_by_nvidia_smi(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[list[str]] = []
+
+    def run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        asked.append(command)
+        named = "NVIDIA GeForce RTX 4060 Laptop GPU, 621.47\n"
+        return subprocess.CompletedProcess(command, 0, named, "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert gpus() == GPUS
+    assert asked == [
+        ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"]
+    ]
+
+
+def test_a_request_states_greedy_decoding_the_schema_and_reasoning_off(
+    tmp_path: Path,
+) -> None:
+    _, server = ask(tmp_path, REPLY)
+    assert server.bodies("/v1/chat/completions") == [
+        {
+            "messages": [
+                {"role": "system", "content": PROMPT.system},
+                {"role": "user", "content": PROMPT.user},
+            ],
+            "temperature": 0,
+            "seed": 0,
+            "response_format": {"type": "json_schema", "schema": SCHEMA},
+            "chat_template_kwargs": {"enable_thinking": False},
+            "logprobs": True,
+            "top_logprobs": 5,
+            "max_tokens": 1024,
+        }
+    ]
+    budget = chat_request(PROMPT, replace(LLAMA, reasoning_budget=2048))
+    assert budget["chat_template_kwargs"] == {"enable_thinking": True}
+    assert budget["max_tokens"] == 1024 + 2048
+
+
+def test_a_recorded_reply_replays(tmp_path: Path) -> None:
+    reply, _ = ask(tmp_path, REPLY)
+    [choice] = REPLY["choices"]
+    raw = choice["message"]["content"]
+    assert (reply.raw, reply.stop, reply.refusal) == (raw, "stop", None)
+    usage = REPLY["usage"]
+    assert (reply.input_tokens, reply.output_tokens) == (
+        usage["prompt_tokens"],
+        usage["completion_tokens"],
+    )
+    assert reply.seconds is not None and reply.seconds >= 0
+    assert reply.extra == {
+        "timings": REPLY["timings"],
+        "verdict_logprobs": verdict_logprobs(raw, choice["logprobs"]["content"]),
+        "reasoning": {"text": None, "tokens": 0},
+    }
+
+
+def test_verdict_logprobs_are_read_at_the_verdict_token() -> None:
+    [choice] = REPLY["choices"]
+    top = verdict_logprobs(choice["message"]["content"], choice["logprobs"]["content"])
+    assert top is not None
+    assert [entry["token"] for entry in top] == ["yes", "no", "not", "Yes", "y"]
+
+
+def token(piece: bytes, verdict: str = "") -> dict[str, Any]:
+    """A token's log-probabilities as the server sends them: its text with any broken
+    character replaced, its bytes as they are, and at a verdict its alternatives."""
+    text = piece.decode("utf-8", errors="replace")
+    top = [(verdict, -0.2), ("maybe", -1.8)] if verdict else [(text, -0.01)]
+    return {
+        "token": text,
+        "bytes": list(piece),
+        "logprob": top[0][1],
+        "top_logprobs": [{"token": name, "logprob": value} for name, value in top],
+    }
+
+
+def test_the_verdict_token_is_found_by_its_bytes() -> None:
+    # A curly quote split across tokens is cut from one token's text and garbled in the
+    # next, which moves every later character offset; the bytes stay put.
+    raw = '{"quotes": [], "explanation": "It says \u201cbulk\u201d.", "verdict": "no"}'
+    data = raw.encode("utf-8")
+    split = data.index("\u201c".encode()) + 1
+    pieces = [data[:split], *re.findall(rb"\w+|\W", data[split:])]
+    content = [token(piece, "no" if piece == b"no" else "") for piece in pieces]
+    found = verdict_logprobs(raw, content)
+    assert found is not None and found[0]["token"] == "no"
+    # With reasoning on, the tokens it took come first, a verdict among them.
+    thought = [token(b'I answer "verdict": "'), token(b"yes", "yes"), token(b'".')]
+    found = verdict_logprobs(raw, [*thought, *content])
+    assert found is not None and found[0]["token"] == "no"
+
+
+def test_missing_logprobs_are_recorded_as_none(tmp_path: Path) -> None:
+    bare = copy.deepcopy(REPLY)
+    del bare["choices"][0]["logprobs"]
+    reply, _ = ask(tmp_path, bare)
+    assert reply.extra["verdict_logprobs"] is None
+    [choice] = REPLY["choices"]
+    assert verdict_logprobs(choice["message"]["content"], []) is None
+    # Log-probabilities that came back with no verdict to read them at.
+    assert verdict_logprobs("", choice["logprobs"]["content"]) == []
+
+
+def test_reasoning_while_it_is_off_stops_the_run(tmp_path: Path) -> None:
+    thought = copy.deepcopy(REPLY)
+    thought["choices"][0]["message"]["reasoning_content"] = "The rule says no."
+    with pytest.raises(UnexpectedReasoning, match="enable_thinking"):
+        ask(tmp_path, thought)
+
+
+def test_reasoning_is_recorded_with_its_tokens(tmp_path: Path) -> None:
+    said = "The definition names cargo tanks."
+    thought = copy.deepcopy(REPLY)
+    thought["choices"][0]["message"]["reasoning_content"] = said
+    words = {"/tokenize": lambda body: (200, {"tokens": body["content"].split()})}
+    budget = replace(LLAMA, reasoning_budget=2048)
+    reply, server = ask(tmp_path, thought, budget, words)
+    assert reply.extra["reasoning"] == {"text": said, "tokens": 5}
+    assert server.bodies("/tokenize") == [
+        {"content": said, "add_special": False, "parse_special": False}
+    ]
+
+
+def local_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tokens: Mapping[str, int]
+) -> tuple[Server, list[Process]]:
+    """The run command's local generator over a stand-in server, the build and the model
+    file taken as verified. A closed-book prompt reads as its question's tokens."""
+
+    def templated(body: Mapping[str, Any]) -> tuple[int, Any]:
+        return 200, {"prompt": body["messages"][1]["content"]}
+
+    def tokenized(body: Mapping[str, Any]) -> tuple[int, Any]:
+        question = body["content"].removeprefix("Question: ")
+        return 200, {"tokens": [0] * tokens.get(question, 10)}
+
+    server = Server(
+        {
+            **ready(),
+            "/apply-template": templated,
+            "/tokenize": tokenized,
+            "/v1/chat/completions": REPLY,
+        }
+    )
+    spawned: list[Process] = []
+
+    def spawn(command: list[str], log: BinaryIO) -> Process:
+        spawned.append(Process())
+        return spawned[-1]
+
+    monkeypatch.setattr(generate, "verified_binary", lambda pin, root: (BINARY, BUILD))
+    monkeypatch.setattr(generate, "verified_file", lambda *pinned: MODEL)
+    monkeypatch.setattr(generate, "LOGS", tmp_path / "logs")
+    monkeypatch.setattr(llama, "_http", server)
+    monkeypatch.setattr(llama, "_spawn", spawn)
+    monkeypatch.setattr(llama, "_port_open", closed)
+    monkeypatch.setattr(llama, "gpus", lambda: GPUS)
+    return server, spawned
+
+
+def test_a_prompt_that_does_not_fit_stops_the_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The config's context holds 32,768 tokens and its answer may take 1,024, which
+    # leaves 31,744 for the prompt.
+    server, spawned = local_run(tmp_path, monkeypatch, {"one": 31744, "two": 31745})
+    gold = write_gold(tmp_path, ITEMS)
+    config = write_config(tmp_path, "closed-book-local", "closed_book")
+    runs = tmp_path / "runs"
+    argv = ["--split", "dev", "--config", str(config), "--gold", str(gold)]
+    assert generate.main([*argv, "--runs", str(runs)]) == 1
+    out = capsys.readouterr().out
+    assert "99-0001-Q2" in out and "99-0001-Q1" not in out
+    assert server.bodies("/v1/chat/completions") == []
+    assert not runs.exists()
+    assert [process.stopped for process in spawned] == [True]
+    # A reasoning budget takes its room besides the answer's.
+    budget = replace(LLAMA, reasoning_budget=2048)
+    assert too_long({"fits": 29696, "cut": 29697}, budget) == ["cut"]
+
+
+def test_a_local_run_records_its_server_and_the_replies_with_logprobs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, spawned = local_run(tmp_path, monkeypatch, {})
+    gold = write_gold(tmp_path, ITEMS)
+    config = write_config(tmp_path, "closed-book-local", "closed_book")
+    runs = tmp_path / "runs"
+    argv = ["--split", "dev", "--config", str(config), "--gold", str(gold)]
+    assert generate.main([*argv, "--runs", str(runs)]) == 0
+    [folder] = runs.iterdir()
+    run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    assert run["replies_with_logprobs"] == len(ITEMS)
+    assert run["identity"]["command"][:3] == [BINARY.as_posix(), "-m", LLAMA.file]
+    assert len(server.bodies("/v1/chat/completions")) == len(ITEMS)
+    assert [process.stopped for process in spawned] == [True]
