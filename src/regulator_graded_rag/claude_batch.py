@@ -399,6 +399,9 @@ def run_batches(
                 " the command stops, since sending it again fails the same way"
             )
 
+    # The run file's money comes from the list: a resume writes it again, in case the
+    # command stopped between the two files or the owner corrected the list by hand.
+    save()
     for entry in entries:
         collect(entry)
     while len(entries) < BATCHES:
