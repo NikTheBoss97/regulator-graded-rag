@@ -272,11 +272,16 @@ def test_a_download_streams_to_its_file(tmp_path: Path) -> None:
     assert dest.read_bytes() == SERVER_ZIP
 
 
-# The server and the local generator. The fixtures follow the pinned server's README
-# and source until real replies replace them.
+# The server and the local generator. The fixtures are what the smoke test recorded from
+# the baseline model, Qwen3.5-4B at 4 bits: its server's /props and its replies to the
+# first smoke question with reasoning off and with a 2,048-token budget, the second cut
+# to the log-probabilities of its answer and of the 16 tokens before it.
 FIXTURES = Path(__file__).parent / "fixtures" / "llama"
 REPLY: dict[str, Any] = json.loads(
     (FIXTURES / "reply.json").read_text(encoding="utf-8")
+)
+REASONING: dict[str, Any] = json.loads(
+    (FIXTURES / "reply-reasoning.json").read_text(encoding="utf-8")
 )
 PROPS: dict[str, Any] = json.loads(
     (FIXTURES / "props.json").read_text(encoding="utf-8")
@@ -565,7 +570,17 @@ def test_verdict_logprobs_are_read_at_the_verdict_token() -> None:
     [choice] = REPLY["choices"]
     top = verdict_logprobs(choice["message"]["content"], choice["logprobs"]["content"])
     assert top is not None
-    assert [entry["token"] for entry in top] == ["yes", "no", "not", "Yes", "y"]
+    assert [entry["token"] for entry in top] == ["yes", "not", "no", "Yes", "y"]
+
+
+def test_with_reasoning_the_verdict_is_read_past_the_thought() -> None:
+    [choice] = REASONING["choices"]
+    tokens = choice["logprobs"]["content"]
+    # The server's tokens hold the thought's end before the reply.
+    assert "</think>" in [entry["token"] for entry in tokens]
+    top = verdict_logprobs(choice["message"]["content"], tokens)
+    assert top is not None
+    assert [entry["token"] for entry in top] == ["yes", "no", " yes", "y", "Yes"]
 
 
 def token(piece: bytes, verdict: str = "") -> dict[str, Any]:
@@ -609,20 +624,17 @@ def test_missing_logprobs_are_recorded_as_none(tmp_path: Path) -> None:
 
 
 def test_reasoning_while_it_is_off_stops_the_run(tmp_path: Path) -> None:
-    thought = copy.deepcopy(REPLY)
-    thought["choices"][0]["message"]["reasoning_content"] = "The rule says no."
     with pytest.raises(UnexpectedReasoning, match="enable_thinking"):
-        ask(tmp_path, thought)
+        ask(tmp_path, REASONING)
 
 
 def test_reasoning_is_recorded_with_its_tokens(tmp_path: Path) -> None:
-    said = "The definition names cargo tanks."
-    thought = copy.deepcopy(REPLY)
-    thought["choices"][0]["message"]["reasoning_content"] = said
+    said = REASONING["choices"][0]["message"]["reasoning_content"]
+    # A stand-in tokenizer that takes each word for a token.
     words = {"/tokenize": lambda body: (200, {"tokens": body["content"].split()})}
     budget = replace(LLAMA, reasoning_budget=2048)
-    reply, server = ask(tmp_path, thought, budget, words)
-    assert reply.extra["reasoning"] == {"text": said, "tokens": 5}
+    reply, server = ask(tmp_path, REASONING, budget, words)
+    assert reply.extra["reasoning"] == {"text": said, "tokens": len(said.split())}
     assert server.bodies("/tokenize") == [
         {"content": said, "add_special": False, "parse_special": False}
     ]
@@ -811,7 +823,12 @@ def test_fit_prints_the_settings_to_pin_and_never_what_it_generates(
     timings = REPLY["timings"]
     assert f"{timings['prompt_per_second']:,.1f}" in out
     assert f"{timings['predicted_per_second']:,.1f}" in out
-    assert [said for said in ("cargo tank", "171.8:1", "a barge") if said in out] == []
+    answer = json.loads(REPLY["choices"][0]["message"]["content"])
+    said = [
+        answer["explanation"],
+        *(s for quote in answer["quotes"] for s in quote.values()),
+    ]
+    assert [text for text in said if text in out] == []
     # The tokens are counted on the CPU; every later server holds the fitted context.
     counting, *probes = commands
     assert counting[counting.index("-ngl") + 1] == "0"
