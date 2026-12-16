@@ -1,0 +1,26 @@
+# Author: Nicola Antonello
+# The local baseline (ADR-0028, step 1): Qwen3.5-4B at 4 bits (ADR-0026) with reasoning
+# off, oracle: the cited sections' passages, on every dev item.
+# A config that produced a committed run is never edited (ADR-0023).
+name = "oracle-qwen3.5-4b"
+mode = "oracle"
+
+[generator]
+kind = "llama"
+repo = "ggml-org/Qwen3.5-4B-GGUF"
+revision = "8d43d974efc48399cb58957ad49c8b26bf5a109c"
+file = "Qwen3.5-4B-Q4_K_M.gguf"
+sha256 = "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"
+family = "qwen"
+context = 33792            # from the fit command: 32,488 tokens of 23-0026-Q1 + 1,024
+gpu_layers = 99            # from the fit command: every layer prefills 23-0026-Q1
+cpu_moe = false
+max_tokens = 1024
+reasoning_budget = 0
+seed = 0
+cutoff = ""
+cutoff_source = "model card at the pinned revision: none stated"
+
+[passages]                 # unanswerable items get the top 10
+source = "2026-11-28-rerank-bge-m3-bm25-dev-1"
+k = 10

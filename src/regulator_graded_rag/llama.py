@@ -18,6 +18,15 @@ must name the verified model file, so no other server or model answers the run. 
 prompt is asked once, decoded greedily under the answer schema, with the five likeliest
 tokens at every step; the run records the command line and /props with every path
 relative to the repository or by name only (see LlamaGenerator).
+
+python -m regulator_graded_rag.llama fit --config PATH [--download], with the models
+dependency group and DATABASE_URL set, prints what to pin in a llama config on this
+machine. A server on the CPU counts the tokens of every dev prompt in the config's mode,
+and the context is the longest prompt plus the output limit and any reasoning budget,
+in whole blocks of 1,024 tokens. The GPU layer count is the largest with which the
+server starts and prefills the longest prompt, found by halving from every layer down;
+one answer to that prompt then gives the tokens per second. What the model generates is
+never printed. --download downloads the model file when it is missing.
 """
 
 import argparse
@@ -35,7 +44,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PureWindowsPath
 from typing import Any, BinaryIO, Protocol, Self
 
@@ -43,7 +52,12 @@ from regulator_graded_rag import records
 from regulator_graded_rag.configs import ConfigError
 from regulator_graded_rag.fetch import TIMEOUT_SECONDS, USER_AGENT
 from regulator_graded_rag.generation import Reply
-from regulator_graded_rag.generation_configs import Llama
+from regulator_graded_rag.generation_configs import (
+    GenerationConfig,
+    Llama,
+    load_generation_config,
+)
+from regulator_graded_rag.models import verified_file
 from regulator_graded_rag.prompts import SCHEMA, Prompt
 from regulator_graded_rag.records import write_json
 
@@ -62,6 +76,11 @@ STOP_SECONDS = 30
 # A GET is answered at once; a POST waits for a whole answer, since nothing streams.
 CHECK_SECONDS = 10
 ANSWER_SECONDS = 60 * 60
+# fit: a context grows in whole blocks; 99 GPU layers means every layer, since the server
+# caps the count at the model's own; a server that only counts tokens needs little.
+CONTEXT_BLOCK = 1024
+ALL_LAYERS = 99
+COUNTING_CONTEXT = 4096
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _TAG = re.compile(r"b[0-9]+")
@@ -660,6 +679,118 @@ class LlamaGenerator:
         )
 
 
+def fitted_context(longest: int, llama: Llama) -> int:
+    """The context to pin: the longest prompt's tokens plus the output limit and any
+    reasoning budget, in whole blocks of 1,024 tokens."""
+    needed = longest + llama.max_tokens + llama.reasoning_budget
+    return -(-needed // CONTEXT_BLOCK) * CONTEXT_BLOCK
+
+
+def largest_layers(fits: Callable[[int], bool]) -> int:
+    """The largest GPU layer count from 0 to 99 that fits, by halving: every layer is
+    tried first, since it usually fits, and fewer layers fit whenever more do."""
+    if fits(ALL_LAYERS):
+        return ALL_LAYERS
+    fitting, failing = -1, ALL_LAYERS
+    while failing - fitting > 1:
+        middle = (fitting + failing) // 2
+        if fits(middle):
+            fitting = middle
+        else:
+            failing = middle
+    if fitting < 0:
+        raise ServerFailed(
+            "llama-server cannot prefill the longest prompt even with every layer on"
+            " the CPU: the context needs more memory than this machine has"
+        )
+    return fitting
+
+
+def _dev_prompts(config: GenerationConfig) -> list[tuple[str, Prompt]]:
+    """Every dev item's prompt in the config's mode, with its item's ID, built as the
+    run command builds them: oracle and end-to-end prompts read their passages from the
+    database and the config's source run."""
+    # generate imports this module, so the run command's prompts are imported here,
+    # with the gold set and the retrieval runs they need.
+    from regulator_graded_rag.generate import _asks
+    from regulator_graded_rag.generation import sample_items
+    from regulator_graded_rag.gold import gold_version, load_items
+    from regulator_graded_rag.manifest import DEFAULT_MANIFEST, load_manifest
+    from regulator_graded_rag.runs import GOLD, RUNS
+
+    gold = GOLD["dev"]
+    items = load_items(gold)
+    if config.sample is not None:
+        items = sample_items(items, config.sample.size, config.sample.seed)
+    corpus_version = str(load_manifest(DEFAULT_MANIFEST).version)
+    asks = _asks(config, items, "dev", corpus_version, RUNS, gold_version(gold))
+    return [(item.id, prompt) for item, prompt, _ in asks]
+
+
+def _say(text: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
+
+
+def _fit(path: Path, *, download: bool) -> int:
+    """The fit command: the context and GPU layer count to pin in a llama config on this
+    machine, and the tokens per second on its longest dev prompt."""
+    try:
+        config = load_generation_config(path)
+        local = config.generator
+        if not isinstance(local, Llama):
+            raise ConfigError(f"{config.name} does not answer with a local model")
+        binary, _ = verified_binary(load_pin(PIN), INSTALL)
+        model = verified_file(
+            local.repo, local.revision, local.file, local.sha256, offline=not download
+        )
+        prompts = dict(_dev_prompts(config))
+        log = LOGS / f"{time.strftime('%Y-%m-%d-%H%M%S')}-fit-{config.name}.log"
+        counting = replace(local, context=COUNTING_CONTEXT, gpu_layers=0)
+        with LlamaServer(binary, model, counting, log=log) as server:
+            counts = {
+                item: prompt_tokens(server, prompt, local)
+                for item, prompt in prompts.items()
+            }
+        item = max(counts, key=counts.__getitem__)
+        longest = prompts[item]
+        context = fitted_context(counts[item], local)
+        room = local.max_tokens + local.reasoning_budget
+        _say(
+            f"the longest of {len(counts)} dev prompts is {item}, {counts[item]:,}"
+            f" tokens, with {room:,} for the answer"
+        )
+
+        def fits(layers: int) -> bool:
+            trial = replace(local, context=context, gpu_layers=layers)
+            prefill = {**chat_request(longest, trial), "max_tokens": 1}
+            try:
+                with LlamaServer(binary, model, trial, log=log) as server:
+                    server.call("/v1/chat/completions", prefill)
+            except ServerFailed as err:
+                _say(f"{layers} GPU layers: {err}")
+                return False
+            _say(f"{layers} GPU layers: the server prefills {item}")
+            return True
+
+        layers = largest_layers(fits)
+        fitted = replace(local, context=context, gpu_layers=layers)
+        with LlamaServer(binary, model, fitted, log=log) as server:
+            # Only the timings are read: what the model generates is never printed.
+            timings = server.call(
+                "/v1/chat/completions", chat_request(longest, fitted)
+            )["timings"]
+    except (OSError, RuntimeError, ValueError) as err:
+        print(f"refused: {err}")
+        return 1
+    print(f"context = {context}")
+    print(f"gpu_layers = {layers}")
+    print(
+        f"answering {item}: {timings['prompt_per_second']:,.1f} prompt tokens/s,"
+        f" {timings['predicted_per_second']:,.1f} generated tokens/s"
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m regulator_graded_rag.llama",
@@ -672,7 +803,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     command.add_argument(
         "--download", action="store_true", help="download a zip that is missing"
     )
+    command = commands.add_parser(
+        "fit", help="print the context and GPU layers to pin in a llama config"
+    )
+    command.add_argument("--config", type=Path, required=True, help="a llama config")
+    command.add_argument(
+        "--download", action="store_true", help="download the model file if missing"
+    )
     args = parser.parse_args(argv)
+    if args.command == "fit":
+        return _fit(args.config, download=args.download)
     pin = load_pin(PIN)
     try:
         binary = install(pin, INSTALL, download=args.download, fetch=download_file)
