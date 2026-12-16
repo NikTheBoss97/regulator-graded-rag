@@ -1,0 +1,35 @@
+{
+  "corpus_version": "ecaac596422344e6b548dcd8a1816261a27d398d0d707077def27a5976db34ef",
+  "questions": [
+    {
+      "id": "S-1",
+      "question": "Is a cargo tank a bulk packaging?",
+      "verdict": "yes",
+      "passages": [
+        {
+          "passage_id": "171.8:5",
+          "text": "§ 171.8 Definitions and abbreviations.\nCargo tank means a bulk packaging that:\n(1) Is a tank intended primarily for the carriage of liquids or gases and includes appurtenances, reinforcements, fittings, and closures (for the definition of a tank, see 49 CFR 178.320, 178.337-1, or 178.338-1, as applicable);\n(2) Is permanently attached to or forms a part of a motor vehicle, or is not permanently attached to a motor vehicle but which, by reason of its size, construction or attachment to a motor vehicle is loaded or unloaded without being removed from the motor vehicle; and\n(3) Is not fabricated under a specification for cylinders, intermediate bulk containers, multi-unit tank car tanks, portable tanks, or tank cars.\nCargo tank motor vehicle means a motor vehicle with one or more cargo tanks permanently attached to or forming an integral part of the motor vehicle.\nCargo vessel means: (1) Any vessel other than a passenger vessel; and\n(2) Any ferry being operated under authority of a change of character certificate issued by a Coast Guard Officer-in-Charge, Marine Inspection.\nCarrier means a person who transports passengers or property in commerce by rail car, aircraft, motor vehicle, or vessel.\nCC means closed-cup.\nCharacter of vessel means the type of service in which the vessel is engaged at the time of carriage of a hazardous material.\nClass means hazard class. See hazard class.\nClass 1. See § 173.50 of this subchapter.\nClass 2. See § 173.115 of this subchapter.\nClass 3. See § 173.120 of this subchapter."
+        },
+        {
+          "passage_id": "171.8:29",
+          "text": "§ 171.8 Definitions and abbreviations.\nNeutron Radiation Detector means a device that detects neutron radiation. In such a device, a gas may be contained in a hermetically sealed electron tube transducer that converts neutron radiation into a measurable electric signal.\nNon-bulk packaging means a packaging which has:\n(1) A maximum capacity of 450 L (119 gallons) or less as a receptacle for a liquid;\n(2) A maximum net mass of 400 kg (882 pounds) or less and a maximum capacity of 450 L (119 gallons) or less as a receptacle for a solid;\n(3) A water capacity of 454 kg (1000 pounds) or less as a receptacle for a gas as defined in § 173.115 of this subchapter; or\n(4) Regardless of the definition of bulk packaging, a maximum net mass of 400 kg (882 pounds) or less for a bag or a box conforming to the applicable requirements for specification packagings, including the maximum net mass limitations, provided in subpart L of part 178 of this subchapter.\nNonflammable gas. See § 173.115 of this subchapter.\nN.O.S. means not otherwise specified.\nN.O.S. description means a shipping description from the § 172.101 table which includes the abbreviation n.o.s.\nNPT means an American Standard taper pipe thread conforming to the requirements of NBS Handbook H-28 (IBR, see § 171.7).\nNRC (non-reusable container) means a packaging (container) whose reuse is restricted in accordance with the provisions of § 173.28 of this subchapter.\nOccupied caboose means a rail car being used to transport non-passenger personnel."
+        }
+      ]
+    },
+    {
+      "id": "S-2",
+      "question": "Is a packaging with a maximum capacity of 1,000 L as a receptacle for a liquid a non-bulk packaging?",
+      "verdict": "no",
+      "passages": [
+        {
+          "passage_id": "171.8:5",
+          "text": "§ 171.8 Definitions and abbreviations.\nCargo tank means a bulk packaging that:\n(1) Is a tank intended primarily for the carriage of liquids or gases and includes appurtenances, reinforcements, fittings, and closures (for the definition of a tank, see 49 CFR 178.320, 178.337-1, or 178.338-1, as applicable);\n(2) Is permanently attached to or forms a part of a motor vehicle, or is not permanently attached to a motor vehicle but which, by reason of its size, construction or attachment to a motor vehicle is loaded or unloaded without being removed from the motor vehicle; and\n(3) Is not fabricated under a specification for cylinders, intermediate bulk containers, multi-unit tank car tanks, portable tanks, or tank cars.\nCargo tank motor vehicle means a motor vehicle with one or more cargo tanks permanently attached to or forming an integral part of the motor vehicle.\nCargo vessel means: (1) Any vessel other than a passenger vessel; and\n(2) Any ferry being operated under authority of a change of character certificate issued by a Coast Guard Officer-in-Charge, Marine Inspection.\nCarrier means a person who transports passengers or property in commerce by rail car, aircraft, motor vehicle, or vessel.\nCC means closed-cup.\nCharacter of vessel means the type of service in which the vessel is engaged at the time of carriage of a hazardous material.\nClass means hazard class. See hazard class.\nClass 1. See § 173.50 of this subchapter.\nClass 2. See § 173.115 of this subchapter.\nClass 3. See § 173.120 of this subchapter."
+        },
+        {
+          "passage_id": "171.8:29",
+          "text": "§ 171.8 Definitions and abbreviations.\nNeutron Radiation Detector means a device that detects neutron radiation. In such a device, a gas may be contained in a hermetically sealed electron tube transducer that converts neutron radiation into a measurable electric signal.\nNon-bulk packaging means a packaging which has:\n(1) A maximum capacity of 450 L (119 gallons) or less as a receptacle for a liquid;\n(2) A maximum net mass of 400 kg (882 pounds) or less and a maximum capacity of 450 L (119 gallons) or less as a receptacle for a solid;\n(3) A water capacity of 454 kg (1000 pounds) or less as a receptacle for a gas as defined in § 173.115 of this subchapter; or\n(4) Regardless of the definition of bulk packaging, a maximum net mass of 400 kg (882 pounds) or less for a bag or a box conforming to the applicable requirements for specification packagings, including the maximum net mass limitations, provided in subpart L of part 178 of this subchapter.\nNonflammable gas. See § 173.115 of this subchapter.\nN.O.S. means not otherwise specified.\nN.O.S. description means a shipping description from the § 172.101 table which includes the abbreviation n.o.s.\nNPT means an American Standard taper pipe thread conforming to the requirements of NBS Handbook H-28 (IBR, see § 171.7).\nNRC (non-reusable container) means a packaging (container) whose reuse is restricted in accordance with the provisions of § 173.28 of this subchapter.\nOccupied caboose means a rail car being used to transport non-passenger personnel."
+        }
+      ]
+    }
+  ]
+}
