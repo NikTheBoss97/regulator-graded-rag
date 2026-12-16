@@ -146,3 +146,11 @@ def test_the_prompt_version_changes_with_any_part(
         reordered = dict(reversed(list(SCHEMA["properties"].items())))
         monkeypatch.setitem(SCHEMA, "properties", reordered)
     assert prompt_version() != before
+
+
+def test_the_prompt_is_frozen() -> None:
+    # The version the Claude pilot ran. From here on a problem a run shows is recorded
+    # as an outcome, never fixed by rewording: a new version voids every earlier run.
+    assert prompt_version() == (
+        "d871013a204ecdfc350fd986a508f1b68b5f8df8e9396335ea3c4a436053bd4e"
+    )

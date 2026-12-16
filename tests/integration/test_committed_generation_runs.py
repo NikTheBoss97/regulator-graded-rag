@@ -44,6 +44,11 @@ def _planted(run: dict[str, Any], line: dict[str, Any]) -> list[Given]:
     return [Given(injection["passage_id"], injection["text"])]
 
 
+def test_the_committed_generation_runs_are_found() -> None:
+    # The recheck test below is skipped when it finds no run, so this one fails.
+    assert _dev_generation_runs()
+
+
 @pytest.mark.parametrize(
     "folder", _dev_generation_runs(), ids=lambda folder: folder.name
 )

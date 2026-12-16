@@ -62,6 +62,12 @@ def test_every_committed_dev_run_rescores_to_its_scores(
     assert rescored == (folder / "scores.json").read_bytes()
 
 
+def test_the_committed_generation_runs_are_found() -> None:
+    # The rescoring test below is skipped when it finds no generation run, so this one
+    # fails.
+    assert _dev_runs("generation")
+
+
 @pytest.mark.parametrize(
     "folder", _dev_runs("generation"), ids=lambda folder: folder.name
 )

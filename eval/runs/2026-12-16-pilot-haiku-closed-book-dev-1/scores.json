@@ -1,0 +1,170 @@
+{
+  "after_cutoff": null,
+  "by_length": null,
+  "gold_version": "7bfdfdf9990f31769dda403ece213e9ccfeafd56a3dae434e12eb54d86bad3bb",
+  "per_question": [
+    {
+      "correct": 1,
+      "declined": 0,
+      "id": "22-0048-Q4",
+      "outcome": "answer",
+      "precision": null,
+      "raw_correct": 1,
+      "recall": null,
+      "supported": null,
+      "type": "lookup",
+      "verified": 0,
+      "words": 45
+    },
+    {
+      "correct": 0,
+      "declined": 0,
+      "id": "24-0007-Q1",
+      "outcome": "answer",
+      "precision": null,
+      "raw_correct": 0,
+      "recall": null,
+      "supported": null,
+      "type": "multi_passage",
+      "verified": 0,
+      "words": 77
+    },
+    {
+      "correct": 0,
+      "declined": 0,
+      "id": "24-0058-Q1",
+      "outcome": "answer",
+      "precision": null,
+      "raw_correct": 0,
+      "recall": null,
+      "supported": null,
+      "type": "multi_passage",
+      "verified": 0,
+      "words": 30
+    },
+    {
+      "correct": 0,
+      "declined": 1,
+      "id": "25-0043-Q1",
+      "outcome": "declined",
+      "precision": null,
+      "raw_correct": 0,
+      "recall": null,
+      "supported": null,
+      "type": "table",
+      "verified": 0,
+      "words": 37
+    }
+  ],
+  "quote_failures": null,
+  "rescored": {
+    "1": {
+      "accuracy": 0.25,
+      "decline_rate": 0.25,
+      "n": 4,
+      "outcomes": {
+        "answer": 3,
+        "declined": 1
+      },
+      "precision": null,
+      "raw_accuracy": 0.25,
+      "recall": null,
+      "supported": null,
+      "type": "all",
+      "u": null,
+      "u1": null,
+      "u2": null
+    },
+    "10": {
+      "accuracy": 0.25,
+      "decline_rate": 0.25,
+      "n": 4,
+      "outcomes": {
+        "answer": 3,
+        "declined": 1
+      },
+      "precision": null,
+      "raw_accuracy": 0.25,
+      "recall": null,
+      "supported": null,
+      "type": "all",
+      "u": null,
+      "u1": null,
+      "u2": null
+    }
+  },
+  "summary": [
+    {
+      "accuracy": 0.25,
+      "decline_rate": 0.25,
+      "n": 4,
+      "outcomes": {
+        "answer": 3,
+        "declined": 1
+      },
+      "precision": null,
+      "raw_accuracy": 0.25,
+      "recall": null,
+      "supported": null,
+      "type": "all",
+      "u": null,
+      "u1": null,
+      "u2": null
+    },
+    {
+      "accuracy": 0.0,
+      "decline_rate": 1.0,
+      "n": 1,
+      "outcomes": {
+        "declined": 1
+      },
+      "precision": null,
+      "raw_accuracy": 0.0,
+      "recall": null,
+      "supported": null,
+      "type": "table",
+      "u": null,
+      "u1": null,
+      "u2": null
+    },
+    {
+      "accuracy": 0.0,
+      "decline_rate": 0.0,
+      "n": 2,
+      "outcomes": {
+        "answer": 2
+      },
+      "precision": null,
+      "raw_accuracy": 0.0,
+      "recall": null,
+      "supported": null,
+      "type": "multi_passage",
+      "u": null,
+      "u1": null,
+      "u2": null
+    },
+    {
+      "accuracy": 1.0,
+      "decline_rate": 0.0,
+      "n": 1,
+      "outcomes": {
+        "answer": 1
+      },
+      "precision": null,
+      "raw_accuracy": 1.0,
+      "recall": null,
+      "supported": null,
+      "type": "lookup",
+      "u": null,
+      "u1": null,
+      "u2": null
+    }
+  ],
+  "unanswerable": {
+    "false_answer_rate": 1.0,
+    "false_answers": 1,
+    "format_failures": 0,
+    "n": 1,
+    "refusals": 0
+  }
+}

@@ -1,28 +1,44 @@
 {
-  "custom_id": "99-0001-Q1",
+  "custom_id": "24-0007-Q1",
   "result": {
-    "type": "succeeded",
     "message": {
-      "id": "msg_fixture_succeeded",
-      "type": "message",
-      "role": "assistant",
-      "model": "claude-haiku-5-5",
+      "id": "msg_011Ci5qJ8xqdL9W9Q3JJqai4",
+      "container": null,
       "content": [
         {
-          "type": "text",
-          "text": "{\"quotes\": [{\"passage_id\": \"171.8:1\", \"text\": \"a packaging, other than a vessel or a barge\"}], \"explanation\": \"A cargo tank is a packaging other than a vessel or a barge, so it is a bulk packaging.\", \"verdict\": \"yes\"}"
+          "signature": "CAQSkAYKEAgkGAI4AUIIdGhpbmtpbmcSDCowCdYMwcfUhEvWbRoMmrllDamapw5F/MUSIjADISWnFIohVaJSSVCwjSnN0/bHeuUdu0nEAX8FHHGlNKbPftW73yvPZGnUldSESCMqrQWfQfcCyhWYBJXU8OerUjdkJ2l7+40s1YjvgPsXF0MSQDf2y7nMpJo8QhzTthprn+abV/367daAfrmukWBjbVc4fwA6aG1V8Yfa2Cx9s0Msu+fMXbIyyG8OtyOqQhvB1wCnmWz+rG0OAfOUeJFMOSoRJnc6F7CPP5z9LSMB/xSRRtdtctVAMW5axQPW2uZqt/+Cq9uE10npyLJ403S/n/UUV1JitGccw7m9PaDjg3VXCWBx/Aea/2GZohApXI/YTOKQmCzNVQirY//I0DRpjUZsCKRZMA/THmq+Wee9tVzZrGU4ymPthR/c/xX5HqyIb6zmVQfJwqapV1tKqHdd1rdr4XLXYteGE/Ed6AiU46helgsZhDv3XtEhy37e4J/7sCvBiDKpQACBQQ/xS+Xo/Uw5L+9LkRIygJ38iKa5lQUJDLwlxt+tMAuuHk4lNtZjNAIfq6pxBfPBwTV1xdJFM433pYzLstcUhCuA+utGakoK0gVlEieoF4WgA/Ghm2HQaIGQs7PKd1EKp72MDBy1iSg2fOnphB6qotdyh6WkXknMfKabiUUyPwJMa7qK8depuhPIgcthzgw5V2AG0Ddk/yi9KsVyz+2zzAwL5hfCoO/BmC9Xhtwaz3cMfBrUZWnNcQsYy6ZmuZ/Y6SVKSXtJ6uyyPuiHbdKTGlL93gHgbKycCQg58cfUB87VbLB0u4DWFWRz5R6c1cFp6u/O+wTePyRshl3NFfwNfmxU1Xd4fcZCWgYo+iwNiK8EaCQGzPzLMpyrZ75oKiCG6frc63UIYpE5BD4TCj3SBMuEMfqLiUPt503VRAPmeYeqPbmbPpc/YtNi/WzK/sA6205OiuwM54vAq9QpY9w5e3pwWiNcJII+1wYpwJf3ugU72ZUEvfKrDIuEH1KR0cJGfyxAVR/zGAE=",
+          "thinking": "",
+          "type": "thinking"
+        },
+        {
+          "text": "{\"quotes\":[{\"passage_id\":\"173.320:1\",\"text\":\"Subparts A, B, C, D, G and H of part 172, (\u00a7\u00a7 174.24 for rail and 177.817 for highway) and in addition, part 172 in its entirety for oxygen.\"},{\"passage_id\":\"173.320:1\",\"text\":\"are not subject to the requirements of this subchapter when transported by motor vehicle or railcar except as specified in paragraphs (a)(1), (a)(2), and (a)(3) of this section.\"}],\"explanation\":\"Under \u00a7 173.320(a), only Subparts A, B, C, D, G and H of part 172 apply to such nitrogen shipments; placarding (Subpart F) is required only for oxygen, where part 172 applies in its entirety. Placards are therefore not required for the nitrogen.\",\"verdict\":\"no\"}",
+          "type": "text"
         }
       ],
+      "diagnostics": null,
+      "model": "claude-opus-5-5",
+      "role": "assistant",
+      "stop_details": null,
       "stop_reason": "end_turn",
       "stop_sequence": null,
-      "stop_details": null,
+      "type": "message",
       "usage": {
-        "input_tokens": 1234,
-        "output_tokens": 56,
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
         "cache_creation_input_tokens": 0,
         "cache_read_input_tokens": 0,
-        "service_tier": "batch"
+        "inference_geo": "global",
+        "input_tokens": 5686,
+        "output_tokens": 364,
+        "output_tokens_details": {
+          "thinking_tokens": 86
+        },
+        "service_tier": "batch",
+        "speed": "standard"
       }
-    }
+    },
+    "type": "succeeded"
   }
 }

@@ -1,0 +1,17 @@
+# Author: Nicola Antonello
+# The Claude pilot (ADR-0028, step 0b): Claude Sonnet 5.5 at its lowest thinking,
+# closed-book: no passages, on five dev items drawn with the pilot's seed.
+# A config that produced a committed run is never edited (ADR-0023).
+name = "pilot-sonnet-closed-book"
+mode = "closed_book"
+
+[generator]
+kind = "claude"
+model = "claude-sonnet-5-5"
+thinking = "between_tools"
+effort = "high"
+max_tokens = 2048
+
+[sample]
+size = 5
+seed = "phase-4-pilot-2026-12-15"

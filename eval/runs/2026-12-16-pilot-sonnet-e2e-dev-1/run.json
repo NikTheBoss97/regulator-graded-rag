@@ -1,0 +1,77 @@
+{
+  "batch_seconds": 107.899261,
+  "config": {
+    "path": "eval/configs/pilot-sonnet-e2e.toml",
+    "sha256": "ad44dc74cdfe46d2538611cc2ec1eddce565793346dac53f9491ca230f96e128",
+    "text": "# Author: Nicola Antonello\n# The Claude pilot (ADR-0028, step 0b): Claude Sonnet 5.5 at its lowest thinking,\n# end-to-end: the top 10 passages, on five dev items drawn with the pilot's seed.\n# A config that produced a committed run is never edited (ADR-0023).\nname = \"pilot-sonnet-e2e\"\nmode = \"end_to_end\"\n\n[generator]\nkind = \"claude\"\nmodel = \"claude-sonnet-5-5\"\nthinking = \"between_tools\"\neffort = \"high\"\nmax_tokens = 2048\n\n[sample]\nsize = 5\nseed = \"phase-4-pilot-2026-12-15\"\n\n[passages]\nsource = \"2026-11-28-rerank-bge-m3-bm25-dev-1\"\nk = 10\n"
+  },
+  "corpus_version": "ecaac596422344e6b548dcd8a1816261a27d398d0d707077def27a5976db34ef",
+  "cost_usd": 0.031552,
+  "cutoff": {
+    "date": "2026-06",
+    "source": "https://platform.claude.com/docs/en/models/overview"
+  },
+  "finished": "2026-12-16T17:48:27+00:00",
+  "generator": "pilot-sonnet-e2e",
+  "git": {
+    "commit": "7d85ffcab7d3af2001228c829a8077fb8db05463",
+    "dirty": true,
+    "tree": "a9392395c3f76fbc04dc212add5591c79e9eb982"
+  },
+  "gold": {
+    "answerable": 4,
+    "items": 5,
+    "path": "eval/dev/items.jsonl",
+    "version": "7bfdfdf9990f31769dda403ece213e9ccfeafd56a3dae434e12eb54d86bad3bb"
+  },
+  "heldout_runs": 0,
+  "identity": {
+    "batch_prices": {
+      "input": 1.0,
+      "output": 5.0,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "up_to": 0
+    },
+    "model": "claude-sonnet-5-5"
+  },
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+    "python": "3.14.7"
+  },
+  "mode": "end_to_end",
+  "passages": {
+    "depth": 50,
+    "k": 10,
+    "retriever": "rerank-bge-m3-bm25",
+    "source": "2026-11-28-rerank-bge-m3-bm25-dev-1"
+  },
+  "pending_usd": 0,
+  "prompt_version": "d871013a204ecdfc350fd986a508f1b68b5f8df8e9396335ea3c4a436053bd4e",
+  "questions": 5,
+  "sample": {
+    "ids": [
+      "22-0048-Q4",
+      "24-0007-Q1",
+      "24-0058-Q1",
+      "25-0013-Q2",
+      "25-0043-Q1"
+    ],
+    "seed": "phase-4-pilot-2026-12-15",
+    "size": 5
+  },
+  "seconds": {
+    "median": null,
+    "p95": null,
+    "total": null
+  },
+  "spent_usd": 0.11893229999999999,
+  "split": "dev",
+  "stage": "generation",
+  "started": "2026-12-16T17:43:25+00:00",
+  "status": "complete",
+  "tokens": {
+    "input": 25497,
+    "output": 1211
+  }
+}

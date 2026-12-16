@@ -1,0 +1,11 @@
+{
+  "id": "24-0007-Q1",
+  "mode": "end_to_end",
+  "question": "You state that your company transports nitrogen in insulated cargo tanks designed and constructed so that the pressure in such packagings will not exceed 25.3 psig under ambient temperature conditions during transportation in accordance with \u00a7 173.320(a). It is your understanding that this transportation is excepted from certain requirements of the HMR. Is it the case that hazard placards are required on insulated cargo tanks that transport \"UN1977, Nitrogen, refrigerated liquid cryogenic liquid, 2.2\" in this manner?",
+  "given": [
+    {
+      "passage_id": "173.320:1",
+      "text": "\u00a7 173.320 Cryogenic liquids; exceptions.\n(a) Atmospheric gases and helium, cryogenic liquids, in Dewar flasks, insulated cylinders, insulated portable tanks, insulated cargo tanks, and insulated tank cars, designed and constructed so that the pressure in such packagings will not exceed 25.3 psig under ambient temperature conditions during transportation are not subject to the requirements of this subchapter when transported by motor vehicle or railcar except as specified in paragraphs (a)(1), (a)(2), and (a)(3) of this section.\n(1) Sections 171.15 and 171.16 of this subchapter pertaining to the reporting of incidents, not including a release that is the result of venting through a pressure control valve, or the neck of the Dewar flask.\n(2) Subparts A, B, C, D, G and H of part 172, (\u00a7\u00a7 174.24 for rail and 177.817 for highway) and in addition, part 172 in its entirety for oxygen.\n(3) Subparts A and B of part 173, and \u00a7\u00a7 174.1 and 177.800, 177.804, and 177.823 of this subchapter.\n(b) The requirements of this subchapter do not apply to atmospheric gases and helium:\n(1) During loading and unloading operations (pressure rises may exceed 25.3 psig); or\n(2) When used in operation of a process system; such as a refrigeration system (pressure may exceed 25.3 psig).\n(c) For transportation aboard aircraft, see the ICAO Technical Instructions (IBR, see \u00a7 171.7 of this subchapter), Packing Instruction 202 and the packaging specifications in part 6, chapter 5."
+    }
+  ]
+}

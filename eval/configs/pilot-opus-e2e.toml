@@ -1,0 +1,21 @@
+# Author: Nicola Antonello
+# The Claude pilot (ADR-0028, step 0b): Claude Opus 5.5 at its lowest thinking,
+# end-to-end: the top 10 passages, on five dev items drawn with the pilot's seed.
+# A config that produced a committed run is never edited (ADR-0023).
+name = "pilot-opus-e2e"
+mode = "end_to_end"
+
+[generator]
+kind = "claude"
+model = "claude-opus-5-5"
+thinking = "adaptive"
+effort = "low"
+max_tokens = 2048
+
+[sample]
+size = 5
+seed = "phase-4-pilot-2026-12-15"
+
+[passages]
+source = "2026-11-28-rerank-bge-m3-bm25-dev-1"
+k = 10
