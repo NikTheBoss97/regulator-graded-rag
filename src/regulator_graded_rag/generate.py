@@ -21,12 +21,19 @@ dependency group installed and the credentials the SDK finds, under the hard cap
 complete dev run of the model in that mode has measured them. --estimate prints the
 worst case and the money spent so far, and sends nothing. A resumed Claude run keeps
 the prices and the cutoff it recorded when it started.
+
+A llama config answers with the pinned llama.cpp build, which the command starts and
+stops itself (see llama), with the models dependency group installed to find the
+model file. Before the first question it counts every prompt's tokens with the server,
+and it stops when a prompt would leave no room for the answer, so no prompt is ever
+cut. The run file then records how many replies came back with log-probabilities.
 """
 
 import argparse
+import json
 import time
-from collections.abc import Mapping, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -64,13 +71,32 @@ from regulator_graded_rag.generation import (
 from regulator_graded_rag.generation_configs import (
     Claude,
     GenerationConfig,
+    Llama,
     generation_config,
 )
 from regulator_graded_rag.gold import Item, gold_version, load_items
 from regulator_graded_rag.grading import score_generation
+from regulator_graded_rag.llama import (
+    INSTALL,
+    LOGS,
+    PIN,
+    BuildMismatch,
+    BuildMissing,
+    LlamaGenerator,
+    LlamaServer,
+    PortInUse,
+    ServerFailed,
+    UnexpectedReasoning,
+    WrongModel,
+    load_pin,
+    prompt_tokens,
+    too_long,
+    verified_binary,
+)
 from regulator_graded_rag.manifest import DEFAULT_MANIFEST, load_manifest
+from regulator_graded_rag.models import WeightsMismatch, WeightsMissing, verified_file
 from regulator_graded_rag.prompts import Prompt, PromptError, build_prompt
-from regulator_graded_rag.records import spent_usd
+from regulator_graded_rag.records import saved_lines, spent_usd, write_json
 from regulator_graded_rag.runs import (
     FROZEN,
     GOLD,
@@ -79,6 +105,24 @@ from regulator_graded_rag.runs import (
     RunExists,
     frozen_matches,
     run_name,
+)
+
+# What stops a run with a message rather than a traceback: a run that is complete or
+# resumes with other settings, a config or a batch that cannot go on, and a local build,
+# model file or server that is not the one the config pins.
+_STOPPED = (
+    RunExists,
+    ResumeMismatch,
+    ConfigError,
+    BatchError,
+    BuildMismatch,
+    BuildMissing,
+    PortInUse,
+    ServerFailed,
+    UnexpectedReasoning,
+    WeightsMismatch,
+    WeightsMissing,
+    WrongModel,
 )
 
 
@@ -118,12 +162,49 @@ def _asks(
     return [(item, _prompt(config.mode, item, ctx), ctx) for item, ctx in given]
 
 
-def _generator(config: GenerationConfig) -> AbstractContextManager[Generator]:
-    """The config's local generator, started for the run and stopped after it."""
-    raise ConfigError(
-        f"{config.name} answers with a llama generator, which this command cannot"
-        " start yet"
+@contextmanager
+def _generator(config: GenerationConfig) -> Iterator[Generator]:
+    """The config's local generator: llama.cpp's server, started for the run once its
+    build and the model file match their pins, and stopped after it (ADR-0026)."""
+    local = config.generator
+    if not isinstance(local, Llama):
+        raise ConfigError(f"{config.name} does not answer with a local model")
+    binary, build = verified_binary(load_pin(PIN), INSTALL)
+    model = verified_file(local.repo, local.revision, local.file, local.sha256)
+    log = LOGS / f"{time.strftime('%Y-%m-%d-%H%M%S')}-{config.name}.log"
+    with LlamaServer(binary, model, local, log=log) as server:
+        yield LlamaGenerator(server, local, build)
+
+
+def _require_fit(
+    generator: LlamaGenerator, asks: Sequence[tuple[Item, Prompt, Context]]
+) -> None:
+    """Stop before the first question when a prompt would leave no room in the context
+    for the output limit and any reasoning budget, so the server never cuts a prompt."""
+    local = generator.llama
+    counts = {
+        item.id: prompt_tokens(generator.server, prompt, local)
+        for item, prompt, _ in asks
+    }
+    if long := too_long(counts, local):
+        raise ConfigError(
+            f"{len(long)} prompts would not fit the context of {local.context:,}"
+            f" tokens with {local.max_tokens + local.reasoning_budget:,} for the"
+            f" answer: {', '.join(long)}"
+        )
+
+
+def _count_logprobs(folder: Path) -> None:
+    """Write into a local run's file how many replies came back with log-probabilities:
+    a server that sends none with the schema on leaves every line's verdict_logprobs
+    None, and the run says so."""
+    run_file = folder / "run.json"
+    run = json.loads(run_file.read_text(encoding="utf-8"))
+    lines = saved_lines(folder / "questions.jsonl")
+    run["replies_with_logprobs"] = sum(
+        line.get("verdict_logprobs") is not None for line in lines
     )
+    write_json(run_file, run)
 
 
 @dataclass(frozen=True)
@@ -384,6 +465,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         else:
             with _generator(config) as generator:
+                if isinstance(generator, LlamaGenerator):
+                    _require_fit(generator, asks)
                 head = generation_header(
                     config,
                     gold,
@@ -397,7 +480,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 run_generation(
                     generator, asks, folder, head, planted=None, progress=show
                 )
-    except (RunExists, ResumeMismatch, ConfigError, BatchError) as err:
+                if isinstance(generator, LlamaGenerator):
+                    _count_logprobs(folder)
+    except _STOPPED as err:
         print(err)
         return 1
     print(_table(score_generation(folder, items, version)))

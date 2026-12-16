@@ -11,6 +11,13 @@ extracted file's SHA-256. A run then uses llama-server.exe only while that folde
 exactly those files with those digests: a changed, missing or added file is refused,
 since Windows loads a DLL from the program's own folder first.
 Exit code 0 when the build is installed, 1 when it is refused.
+
+A local run starts llama-server itself, on 127.0.0.1:18080 (see LlamaServer). It is
+refused when anything already listens there, and once the server is ready its /props
+must name the verified model file, so no other server or model answers the run. Each
+prompt is asked once, decoded greedily under the answer schema, with the five likeliest
+tokens at every step; the run records the command line and /props with every path
+relative to the repository or by name only (see LlamaGenerator).
 """
 
 import argparse
@@ -19,29 +26,51 @@ import json
 import os
 import re
 import shutil
+import socket
+import subprocess
 import sys
 import time
 import tomllib
+import urllib.error
 import urllib.request
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import Any, BinaryIO, Protocol, Self
 
+from regulator_graded_rag import records
 from regulator_graded_rag.configs import ConfigError
 from regulator_graded_rag.fetch import TIMEOUT_SECONDS, USER_AGENT
+from regulator_graded_rag.generation import Reply
+from regulator_graded_rag.generation_configs import Llama
+from regulator_graded_rag.prompts import SCHEMA, Prompt
 from regulator_graded_rag.records import write_json
 
 PIN = Path("eval/llama-cpp.toml")
 INSTALL = Path(".cache/llama")
+LOGS = INSTALL / "logs"
 RELEASES = "https://github.com/ggml-org/llama.cpp/releases/download"
 SERVER = "llama-server.exe"
+HOST = "127.0.0.1"
+PORT = 18080
+# Every command runs from the repository root, which a record's paths are relative to.
+REPO = Path(".")
+READY_SECONDS = 15 * 60
+POLL_SECONDS = 0.5
+STOP_SECONDS = 30
+# A GET is answered at once; a POST waits for a whole answer, since nothing streams.
+CHECK_SECONDS = 10
+ANSWER_SECONDS = 60 * 60
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _TAG = re.compile(r"b[0-9]+")
 # A plain file name: no folder, and no leading dot.
 _ZIP = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.zip")
 _AGAIN = "run python -m regulator_graded_rag.llama install --download"
+# Where the verdict's text begins in a reply. The schema puts the verdict last, and a
+# quote mark inside a JSON string is escaped, so only the key itself matches.
+_VERDICT = re.compile(rb'"verdict"\s*:\s*"')
 
 
 class BuildMissing(RuntimeError):
@@ -52,6 +81,41 @@ class BuildMissing(RuntimeError):
 class BuildMismatch(RuntimeError):
     """A build that is not the one the pin names: a zip of another size or digest, a
     member that would land outside its folder, or an installed file that changed."""
+
+
+class PortInUse(RuntimeError):
+    """Something already listens on the server's port, so another server could answer
+    the run."""
+
+
+class WrongModel(RuntimeError):
+    """A server whose /props name another model file than the verified one."""
+
+
+class ServerFailed(RuntimeError):
+    """A server that stopped, was not ready in time, or did not answer a request."""
+
+
+class UnexpectedReasoning(RuntimeError):
+    """A reply that reasoned although its request turned reasoning off."""
+
+
+class Process(Protocol):
+    """The started server, as subprocess.Popen gives it."""
+
+    def poll(self) -> int | None: ...
+
+    def terminate(self) -> None: ...
+
+    def kill(self) -> None: ...
+
+    def wait(self, timeout: float | None = None) -> int: ...
+
+
+# How a server is asked, started and looked for, so tests can stand in for each.
+Http = Callable[[str, Mapping[str, Any] | None], tuple[int, Any]]
+Spawn = Callable[[list[str], BinaryIO], Process]
+PortOpen = Callable[[str, int], bool]
 
 
 @dataclass(frozen=True)
@@ -275,6 +339,325 @@ def download_file(url: str, dest: Path) -> None:
                     f" of {total / 1e6:,.1f} MB",
                     flush=True,
                 )
+
+
+def server_command(binary: Path, model: Path, llama: Llama) -> list[str]:
+    """llama-server's command line for the config (ADR-0026): on 127.0.0.1 only, with
+    the web UI off; the config's context and GPU layers, which --fit off keeps as they
+    are; one slot and no prompt cache, so no answer depends on the question before it;
+    greedy decoding with the config's seed; reasoning kept apart from the answer, within
+    its budget; and a mixture of experts' weights on the CPU when the config says so."""
+    command = [str(binary), "-m", str(model), "--host", HOST, "--port", str(PORT)]
+    command += ["--no-webui", "--fit", "off"]
+    command += ["-c", str(llama.context), "-ngl", str(llama.gpu_layers)]
+    command += ["-np", "1", "--no-cache-prompt"]
+    command += ["--temp", "0", "--seed", str(llama.seed)]
+    command += ["--reasoning-format", "deepseek"]
+    command += ["--reasoning-budget", str(llama.reasoning_budget)]
+    if llama.cpu_moe:
+        command.append("--cpu-moe")
+    return command
+
+
+def chat_request(prompt: Prompt, llama: Llama) -> dict[str, Any]:
+    """The request for one prompt (ADR-0026): greedy decoding with the config's seed,
+    the answer schema as the server's grammar, reasoning on only with a budget, which
+    takes its room besides the answer's, and the five likeliest tokens at every step."""
+    return {
+        "messages": [
+            {"role": "system", "content": prompt.system},
+            {"role": "user", "content": prompt.user},
+        ],
+        "temperature": 0,
+        "seed": llama.seed,
+        "response_format": {"type": "json_schema", "schema": SCHEMA},
+        "chat_template_kwargs": {"enable_thinking": llama.reasoning_budget > 0},
+        "logprobs": True,
+        "top_logprobs": 5,
+        "max_tokens": llama.max_tokens + llama.reasoning_budget,
+    }
+
+
+# A local request never goes through a proxy, so no prompt leaves the machine.
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _http(path: str, body: Mapping[str, Any] | None) -> tuple[int, Any]:
+    """The local server's status and JSON for a GET of the path, or for a POST of the
+    body; an error's body comes back as text."""
+    request = urllib.request.Request(
+        f"http://{HOST}:{PORT}{path}",
+        data=None if body is None else json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    timeout = CHECK_SECONDS if body is None else ANSWER_SECONDS
+    try:
+        with _DIRECT.open(request, timeout=timeout) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as err:
+        return err.code, err.read().decode("utf-8", errors="replace")
+
+
+def _spawn(command: list[str], log: BinaryIO) -> Process:
+    return subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT
+    )
+
+
+def _port_open(host: str, port: int) -> bool:
+    """Whether anything accepts a connection on the port."""
+    try:
+        with socket.create_connection((host, port), timeout=2):
+            return True
+    except OSError:
+        return False
+
+
+def gpus() -> list[dict[str, str]]:
+    """Each GPU's name and driver, as nvidia-smi names them."""
+    named = subprocess.run(
+        ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout
+    found = []
+    for line in named.splitlines():
+        if line.strip():
+            name, driver = line.rsplit(",", 1)
+            found.append({"name": name.strip(), "driver": driver.strip()})
+    return found
+
+
+def verdict_logprobs(
+    raw: str, content: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]] | None:
+    """The five likeliest tokens, with their log-probabilities, at the token that holds
+    the first character of the reply's verdict, where yes, no and not_covered part:
+    None when the server sent none, and empty when the reply holds no verdict. Tokens
+    line up with the reply by their bytes: the server cuts a token's text to whole UTF-8
+    characters, so a character split across two tokens would move every later offset,
+    and a reasoning model's own tokens come before the reply's."""
+    if not content:
+        return None
+    pieces = [bytes(token["bytes"]) for token in content]
+    reply = raw.encode("utf-8")
+    start = b"".join(pieces).rfind(reply)
+    found = list(_VERDICT.finditer(reply))
+    if start < 0 or not found:
+        return []
+    offset, end = start + found[-1].end(), 0
+    for token, piece in zip(content, pieces, strict=True):
+        end += len(piece)
+        if end > offset:
+            return [dict(entry) for entry in token["top_logprobs"]]
+    return []
+
+
+def too_long(counts: Mapping[str, int], llama: Llama) -> list[str]:
+    """The items whose prompt would leave no room in the context for the output limit
+    and any reasoning budget: the server would cut them, so a run stops first."""
+    room = llama.context - llama.max_tokens - llama.reasoning_budget
+    return [item for item, tokens in counts.items() if tokens > room]
+
+
+class LlamaServer:
+    """llama-server, started for a run and stopped after it (ADR-0026). It is refused
+    when anything already listens on its port, so no other server answers the run, and
+    once /health says it is ready, its /props must name the verified model file. Its
+    output goes to the log; http, spawn and port_open stand in for the network, the
+    process and the port check in tests."""
+
+    def __init__(
+        self,
+        binary: Path,
+        model: Path,
+        llama: Llama,
+        *,
+        log: Path,
+        http: Http | None = None,
+        spawn: Spawn | None = None,
+        port_open: PortOpen | None = None,
+    ) -> None:
+        self.binary = binary
+        self.model = model
+        self.llama = llama
+        self.log = log
+        self.command = server_command(binary, model, llama)
+        self.props: dict[str, Any] = {}
+        self._http = http or _http
+        self._spawn = spawn or _spawn
+        self._port_open = port_open or _port_open
+        self._process: Process | None = None
+
+    def __enter__(self) -> Self:
+        if self._port_open(HOST, PORT):
+            raise PortInUse(
+                f"something already listens on {HOST}:{PORT}: stop it first, so that"
+                " no other server answers this run"
+            )
+        self.log.parent.mkdir(parents=True, exist_ok=True)
+        with self.log.open("ab") as log:
+            self._process = process = self._spawn(self.command, log)
+        try:
+            self._wait(process)
+            self.props = self.call("/props")
+            served = Path(str(self.props.get("model_path", "")))
+            if served != self.model:
+                raise WrongModel(
+                    f"the server on {HOST}:{PORT} serves {served.name or 'no model'},"
+                    f" not the verified {self.model.name}"
+                )
+        except BaseException:
+            self._stop()
+            raise
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._stop()
+
+    def call(self, path: str, body: Mapping[str, Any] | None = None) -> Any:
+        """The server's JSON for a GET of the path, or for a POST of the body; refused
+        unless the server answers 200."""
+        try:
+            status, answer = self._http(path, body)
+        except OSError as err:
+            raise ServerFailed(f"llama-server did not answer {path}: {err}") from err
+        if status != 200:
+            raise ServerFailed(f"llama-server answered {path} with {status}: {answer}")
+        return answer
+
+    def _wait(self, process: Process) -> None:
+        """Until /health says the model is loaded, for up to 15 minutes; refused when
+        the server stops first."""
+        deadline = time.monotonic() + READY_SECONDS
+        while True:
+            code = process.poll()
+            if code is not None:
+                raise ServerFailed(
+                    f"llama-server stopped with exit code {code} before it was ready:"
+                    f" see {self.log.as_posix()}"
+                )
+            try:
+                status, _ = self._http("/health", None)
+            except OSError:
+                status = 0  # not listening yet
+            if status == 200:
+                return
+            if time.monotonic() > deadline:
+                raise ServerFailed(
+                    f"llama-server was not ready after {READY_SECONDS // 60} minutes:"
+                    f" see {self.log.as_posix()}"
+                )
+            time.sleep(POLL_SECONDS)
+
+    def _stop(self) -> None:
+        process, self._process = self._process, None
+        if process is None or process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def _replaced(value: Any, paths: Mapping[str, str]) -> Any:
+    """The value with each local path in its strings, keys aside, spelled as recorded:
+    the server repeats the -m argument wherever it names its model."""
+    if isinstance(value, str):
+        for local, recorded in paths.items():
+            value = value.replace(local, recorded)
+        return value
+    if isinstance(value, Mapping):
+        return {key: _replaced(inner, paths) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [_replaced(inner, paths) for inner in value]
+    return value
+
+
+def prompt_tokens(server: LlamaServer, prompt: Prompt, llama: Llama) -> int:
+    """The tokens the model reads for the prompt: the server applies its chat template
+    to the request a question sends, then reads the text as it reads a request's,
+    special tokens included."""
+    text = server.call("/apply-template", chat_request(prompt, llama))["prompt"]
+    asked = {"content": text, "add_special": True, "parse_special": True}
+    return len(server.call("/tokenize", asked)["tokens"])
+
+
+class LlamaGenerator:
+    """The local generator: each prompt asked once of the running server."""
+
+    def __init__(
+        self, server: LlamaServer, llama: Llama, binary_record: dict[str, str]
+    ) -> None:
+        self.server = server
+        self.llama = llama
+        self._build = binary_record
+
+    def identity(self) -> dict[str, Any]:
+        """What a run records of the generator: the build, the model file, the command
+        line, the server's /props and the GPUs. A path is kept relative to the
+        repository, or by name only, so the home folder never reaches a record."""
+        server = self.server
+        paths = {
+            spelled: records.recorded(path, REPO)
+            for path in (server.binary, server.model)
+            for spelled in (str(path), path.as_posix())
+        }
+        return {
+            "llama_cpp": self._build,
+            "model": {
+                "repo": self.llama.repo,
+                "revision": self.llama.revision,
+                "file": self.llama.file,
+                "sha256": self.llama.sha256,
+            },
+            "command": _replaced(server.command, paths),
+            "props": _replaced(server.props, paths),
+            "gpus": gpus(),
+        }
+
+    def answer(self, prompt: Prompt) -> Reply:
+        """The reply to one prompt: its text, why it stopped, its tokens and seconds,
+        and the server's timings, the verdict's log-probabilities and the reasoning with
+        its tokens. A reply that reasoned while its request turned reasoning off stops
+        the run: the chat template may ignore enable_thinking, which would change every
+        answer's time and tokens."""
+        asked = chat_request(prompt, self.llama)
+        start = time.monotonic()
+        body = self.server.call("/v1/chat/completions", asked)
+        seconds = time.monotonic() - start
+        [choice] = body["choices"]
+        raw = choice["message"].get("content")
+        thought = choice["message"].get("reasoning_content") or ""
+        if thought and not self.llama.reasoning_budget:
+            raise UnexpectedReasoning(
+                f"{self.llama.file} reasoned although the request turned reasoning off:"
+                " its chat template may ignore enable_thinking, so the run stops for"
+                " the owner to decide"
+            )
+        tokens = 0
+        if thought:
+            read = {"content": thought, "add_special": False, "parse_special": False}
+            tokens = len(self.server.call("/tokenize", read)["tokens"])
+        logprobs = (choice.get("logprobs") or {}).get("content") or []
+        usage = body["usage"]
+        return Reply(
+            raw=raw,
+            stop=choice["finish_reason"],
+            refusal=None,
+            input_tokens=int(usage["prompt_tokens"]),
+            output_tokens=int(usage["completion_tokens"]),
+            seconds=seconds,
+            extra={
+                "timings": body.get("timings"),
+                "verdict_logprobs": verdict_logprobs(raw or "", logprobs),
+                "reasoning": {"text": thought or None, "tokens": tokens},
+            },
+        )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
