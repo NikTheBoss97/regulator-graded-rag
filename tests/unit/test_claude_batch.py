@@ -4,13 +4,13 @@ import sys
 import types
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from regulator_graded_rag import generate
+from regulator_graded_rag import generate, generation
 from regulator_graded_rag.claude_batch import (
     OVERHEAD,
     PILOT_RATIO,
@@ -23,6 +23,7 @@ from regulator_graded_rag.claude_batch import (
     load_models,
     may_send,
     measured_ratio,
+    recorded_facts,
     reply_of,
     request,
     run_batches,
@@ -475,6 +476,12 @@ def test_facts_not_checked_today_are_refused(tmp_path: Path) -> None:
     assert load_models(path, date(2026, 12, 15)) == {"claude-haiku-5-5": HAIKU}
 
 
+def test_a_resume_needs_the_prices_its_run_recorded(tmp_path: Path) -> None:
+    # A local model's run records no batch prices, so a Claude config cannot resume it.
+    with pytest.raises(ConfigError, match="no batch prices"):
+        recorded_facts(start_run(tmp_path))
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -747,6 +754,49 @@ def test_a_claude_run_records_each_answer_with_its_cost(
     assert [line["seconds"] for line in saved] == [None, None, None]
     assert [line["cost_usd"] for line in saved] == pytest.approx([each] * 3)
     assert (folder / "scores.json").exists()
+
+
+class Closing(FakeBatches):
+    """The Batch API while the laptop closes: the command stops at its first check of
+    a batch, which goes on running."""
+
+    closing = True
+
+    def status(self, batch_id: str) -> tuple[str, dict[str, int], float | None]:
+        if self.closing:
+            raise Stopped
+        return super().status(batch_id)
+
+
+def test_a_stopped_claude_run_resumes_later_at_the_prices_it_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A batch may run for a day while the laptop closes and updates. The resume needs
+    # no models file checked that day, prices the batch at the facts the run recorded
+    # whatever the file says now, and a new machine writes none of its answers. The
+    # cap lets the run's worst case pass once, not again for its pending batch.
+    fake = Closing({id_: ["succeeded"] for id_ in IDS})
+    argv = claude_command(tmp_path, monkeypatch, lambda: fake)
+    chars = [build_prompt("closed_book", it.question, ()).chars for it in ITEMS]
+    cap = str(1.5 * worst_case_usd(chars, 2048, HAIKU, PILOT_RATIO, OVERHEAD))
+    with pytest.raises(Stopped):
+        generate.main([*argv, "--cap", cap])
+    [folder] = (tmp_path / "runs").iterdir()
+    yesterday = date.today() - timedelta(days=1)
+    write_models(tmp_path, checked=yesterday, input=0.5, output=2.5)
+    updated = {
+        "platform": "Windows-11-10.0.26301-SP0",
+        "python": "3.14.7",
+        "processor": "Intel64",
+    }
+    monkeypatch.setattr(generation, "machine", lambda: updated)
+    fake.closing = False
+    assert generate.main([*argv, "--cap", cap, "--resume", folder.name]) == 0
+    assert fake.sent == [IDS]
+    run = run_file(folder)
+    each = (5_686 * 0.05 + 364 * 0.25) / 1_000_000
+    assert (run["status"], run["pending_usd"]) == ("complete", 0.0)
+    assert run["cost_usd"] == pytest.approx(3 * each)
 
 
 @pytest.mark.parametrize("flag", [["--estimate"], ["--cap", "1"]])

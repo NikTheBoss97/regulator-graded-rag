@@ -19,7 +19,8 @@ A Claude config answers through the Batch API (see claude_batch), with the claud
 dependency group installed and the credentials the SDK finds, under the hard cap
 --cap gives in USD. Its worst case assumes the pilot's tokens per character until a
 complete dev run of the model in that mode has measured them. --estimate prints the
-worst case and the money spent so far, and sends nothing.
+worst case and the money spent so far, and sends nothing. A resumed Claude run keeps
+the prices and the cutoff it recorded when it started.
 """
 
 import argparse
@@ -42,6 +43,7 @@ from regulator_graded_rag.claude_batch import (
     load_models,
     may_send,
     measured_ratio,
+    recorded_facts,
     reply_of,
     request,
     run_batches,
@@ -51,6 +53,7 @@ from regulator_graded_rag.configs import ConfigError
 from regulator_graded_rag.contexts import Context, Contexts, source_hits
 from regulator_graded_rag.db import connect, database_url
 from regulator_graded_rag.generation import (
+    BATCH_SAME,
     Generator,
     generation_header,
     open_run,
@@ -154,12 +157,22 @@ class _Batch:
 
 
 def _batch(
-    claude: Claude, mode: str, asks: Sequence[tuple[Item, Prompt, Context]], runs: Path
+    claude: Claude,
+    mode: str,
+    asks: Sequence[tuple[Item, Prompt, Context]],
+    runs: Path,
+    *,
+    resumed: Path | None,
 ) -> _Batch:
-    """What a Claude run sends, with the model's facts as checked today."""
-    models = load_models(MODELS, date.today())
-    if claude.model not in models:
-        raise ConfigError(f"{MODELS.as_posix()} holds no facts for {claude.model}")
+    """What a Claude run sends, with the model's facts as checked today, or as the
+    resumed run recorded them when it started."""
+    if resumed is not None:
+        facts = recorded_facts(resumed)
+    else:
+        models = load_models(MODELS, date.today())
+        if claude.model not in models:
+            raise ConfigError(f"{MODELS.as_posix()} holds no facts for {claude.model}")
+        facts = models[claude.model]
     folders = [path.parent for path in sorted(runs.glob("*/run.json"))]
     try:
         ratio, basis = measured_ratio(folders, claude.model, mode), "measured"
@@ -167,7 +180,7 @@ def _batch(
         ratio, basis = PILOT_RATIO, "the pilot's assumption"
     return _Batch(
         claude,
-        models[claude.model],
+        facts,
         ratio,
         basis,
         [request(item.id, prompt, claude) for item, prompt, _ in asks],
@@ -295,7 +308,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         version = gold_version(gold)
         asks = _asks(config, items, args.split, corpus_version, runs, version)
         if claude is not None:
-            batch = _batch(claude, config.mode, asks, runs)
+            resumed = runs / args.resume if args.resume else None
+            batch = _batch(claude, config.mode, asks, runs, resumed=resumed)
     except (OSError, RuntimeError, ValueError) as err:
         print(err)
         return 1
@@ -350,7 +364,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 identity=batch.identity(),
                 cutoff={"date": facts.cutoff, "source": facts.cutoff_source},
             )
-            open_run(folder, head)
+            open_run(folder, head, same=BATCH_SAME)
             results = run_batches(
                 batches,
                 batch.requests,

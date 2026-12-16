@@ -67,6 +67,9 @@ _SAME = (
     "machine",
     "identity",
 )
+# A batch run's answers come from Anthropic's servers and it times no question, so its
+# resume does not compare the machine (ADR-0028's amendment of 2026-12-16).
+BATCH_SAME = tuple(key for key in _SAME if key != "machine")
 
 
 @dataclass(frozen=True)
@@ -294,9 +297,11 @@ def _resumed(run: dict[str, Any], key: str) -> Any:
     return value
 
 
-def open_run(folder: Path, head: dict[str, object]) -> None:
+def open_run(
+    folder: Path, head: dict[str, object], *, same: Sequence[str] = _SAME
+) -> None:
     """Start the run file, or check that a stopped run resumes with what it started
-    with. A complete run never runs again."""
+    with in each field `same` names. A complete run never runs again."""
     run_file = folder / "run.json"
     run: dict[str, Any]
     if run_file.exists():
@@ -305,7 +310,7 @@ def open_run(folder: Path, head: dict[str, object]) -> None:
             raise RunExists(
                 f"{folder.as_posix()} is complete: a new run gets a new name"
             )
-        for key in _SAME:
+        for key in same:
             started, now = _resumed(run, key), _resumed(head, key)
             if started != now:
                 raise ResumeMismatch(
