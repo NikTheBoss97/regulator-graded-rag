@@ -406,6 +406,38 @@ def test_a_batch_that_may_have_been_made_stays_counted(tmp_path: Path) -> None:
     assert again.sent == []
 
 
+def test_a_list_corrected_by_hand_counts_only_its_own_batches(tmp_path: Path) -> None:
+    # The Console shows no such batch, so the owner removes its entry as the message
+    # says: the resume counts the batch that sends its requests again, not the removed
+    # one's worst case on top.
+    folder = start_run(tmp_path)
+    lost = FakeBatches({}, error=BatchError("the batch may have been made: timed out"))
+    with pytest.raises(BatchError, match="may have been made"):
+        send(lost, folder, worst=0.6)
+    (folder / "batches.json").write_text("[]", encoding="utf-8")
+    fake = FakeBatches({ASK.id: ["succeeded"]})
+    assert send(fake, folder, worst=0.6) == {ASK.id: recorded("succeeded")}
+    assert fake.sent == [[ASK.id]]
+    assert run_file(folder)["pending_usd"] == 0.0
+
+
+def test_a_resume_takes_the_money_from_the_list(tmp_path: Path) -> None:
+    # A stop between the list and the run file leaves the batch's cost in the list
+    # alone: the resume writes the run file's money from the list again.
+    folder = start_run(tmp_path)
+    fake = FakeBatches({ASK.id: ["succeeded"]})
+    send(fake, folder, worst=0.6)
+    stale = {"cost_usd": 0.0, "pending_usd": 0.6, "batch_seconds": None}
+    (folder / "run.json").write_text(
+        json.dumps(run_file(folder) | stale), encoding="utf-8"
+    )
+    send(fake, folder, worst=0.6)
+    assert fake.sent == [[ASK.id]]
+    run = run_file(folder)
+    assert (run["pending_usd"], run["batch_seconds"]) == (0.0, 90.0)
+    assert run["cost_usd"] == pytest.approx(EACH)
+
+
 def test_a_refusal_keeps_its_category() -> None:
     reply = reply_of(recorded("refusal"), FACTS)
     assert (reply.raw, reply.stop, reply.refusal) == ("", "refusal", "general_harms")
