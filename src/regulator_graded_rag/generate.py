@@ -170,7 +170,14 @@ def _generator(config: GenerationConfig) -> Iterator[Generator]:
     if not isinstance(local, Llama):
         raise ConfigError(f"{config.name} does not answer with a local model")
     binary, build = verified_binary(load_pin(PIN), INSTALL)
-    model = verified_file(local.repo, local.revision, local.file, local.sha256)
+    try:
+        model = verified_file(local.repo, local.revision, local.file, local.sha256)
+    except WeightsMissing as err:
+        raise WeightsMissing(
+            f"{local.repo}/{local.file} at {local.revision} is not downloaded: run"
+            f" python -m regulator_graded_rag.llama fit --config {config.path}"
+            " --download"
+        ) from err
     log = LOGS / f"{time.strftime('%Y-%m-%d-%H%M%S')}-{config.name}.log"
     with LlamaServer(binary, model, local, log=log) as server:
         yield LlamaGenerator(server, local, build)

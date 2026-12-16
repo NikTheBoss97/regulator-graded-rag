@@ -10,7 +10,7 @@ import json
 import re
 import subprocess
 import zipfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -37,14 +37,17 @@ from regulator_graded_rag.llama import (
     WrongModel,
     chat_request,
     download_file,
+    fitted_context,
     gpus,
     install,
+    largest_layers,
     load_pin,
     server_command,
     too_long,
     verdict_logprobs,
     verified_binary,
 )
+from regulator_graded_rag.models import WeightsMissing
 from regulator_graded_rag.prompts import SCHEMA, Given, build_prompt
 from tests.unit.test_generation import ITEMS, write_config, write_gold
 
@@ -700,3 +703,144 @@ def test_a_local_run_records_its_server_and_the_replies_with_logprobs(
     assert run["identity"]["command"][:3] == [BINARY.as_posix(), "-m", LLAMA.file]
     assert len(server.bodies("/v1/chat/completions")) == len(ITEMS)
     assert [process.stopped for process in spawned] == [True]
+
+
+def test_a_missing_model_file_points_to_the_fit_command(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def missing(*pinned: str) -> Path:
+        raise WeightsMissing("the model file is not downloaded")
+
+    monkeypatch.setattr(generate, "verified_binary", lambda pin, root: (BINARY, BUILD))
+    monkeypatch.setattr(generate, "verified_file", missing)
+    gold = write_gold(tmp_path, ITEMS)
+    config = write_config(tmp_path, "closed-book-local", "closed_book")
+    argv = ["--split", "dev", "--config", str(config), "--gold", str(gold)]
+    assert generate.main([*argv, "--runs", str(tmp_path / "runs")]) == 1
+    out = capsys.readouterr().out
+    assert "python -m regulator_graded_rag.llama fit --config" in out
+    assert "--download" in out and "embed" not in out
+
+
+def test_the_context_holds_the_longest_prompt_and_the_answer_in_whole_blocks() -> None:
+    # 29,696 and 1,024 fill 30 blocks of 1,024 exactly; one token more takes a 31st.
+    assert fitted_context(29696, LLAMA) == 30720
+    assert fitted_context(29697, LLAMA) == 31744
+    assert fitted_context(29696, replace(LLAMA, reasoning_budget=2048)) == 32768
+
+
+def test_the_largest_gpu_layer_count_is_found_by_halving() -> None:
+    tried: list[int] = []
+
+    def up_to(most: int) -> Callable[[int], bool]:
+        def fits(layers: int) -> bool:
+            tried.append(layers)
+            return layers <= most
+
+        return fits
+
+    assert largest_layers(up_to(37)) == 37
+    assert tried[0] == 99 and len(tried) <= 8
+    tried.clear()
+    assert largest_layers(up_to(99)) == 99
+    assert tried == [99]
+    assert largest_layers(up_to(0)) == 0
+    with pytest.raises(ServerFailed, match="CPU"):
+        largest_layers(up_to(-1))
+
+
+def test_fit_prints_the_settings_to_pin_and_never_what_it_generates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Three dev prompts, the longest of 29,000 tokens, and a card that holds the model
+    # with up to 37 layers: a server with more stops while it loads.
+    tokens = {"one": 10, "two": 29000, "three": 20}
+    prompts = [
+        (f"99-0001-Q{n}", build_prompt("closed_book", question, []))
+        for n, question in enumerate(tokens, start=1)
+    ]
+
+    def tokenized(body: Mapping[str, Any]) -> tuple[int, Any]:
+        question = body["content"].removeprefix("Question: ")
+        return 200, {"tokens": [0] * tokens[question]}
+
+    def templated(body: Mapping[str, Any]) -> tuple[int, Any]:
+        return 200, {"prompt": body["messages"][1]["content"]}
+
+    server = Server(
+        {
+            **ready(),
+            "/apply-template": templated,
+            "/tokenize": tokenized,
+            "/v1/chat/completions": REPLY,
+        }
+    )
+    commands: list[list[str]] = []
+    spawned: list[Process] = []
+
+    def spawn(command: list[str], log: BinaryIO) -> Process:
+        commands.append(command)
+        layers = int(command[command.index("-ngl") + 1])
+        spawned.append(Process(code=1 if layers > 37 else None))
+        return spawned[-1]
+
+    asked: list[bool] = []
+
+    def model(*pinned: str, offline: bool) -> Path:
+        asked.append(offline)
+        return MODEL
+
+    monkeypatch.setattr(llama, "verified_binary", lambda pin, root: (BINARY, BUILD))
+    monkeypatch.setattr(llama, "verified_file", model)
+    monkeypatch.setattr(llama, "_dev_prompts", lambda config: prompts)
+    monkeypatch.setattr(llama, "LOGS", tmp_path / "logs")
+    monkeypatch.setattr(llama, "_http", server)
+    monkeypatch.setattr(llama, "_spawn", spawn)
+    monkeypatch.setattr(llama, "_port_open", closed)
+    config = write_config(tmp_path, "fit-local", "closed_book")
+    assert llama.main(["fit", "--config", str(config)]) == 0
+    out = capsys.readouterr().out
+    assert asked == [True]
+    # 29,000 tokens and 1,024 for the answer take 30 blocks of 1,024.
+    assert "99-0001-Q2" in out and "29,000" in out
+    assert "context = 30720" in out and "gpu_layers = 37" in out
+    timings = REPLY["timings"]
+    assert f"{timings['prompt_per_second']:,.1f}" in out
+    assert f"{timings['predicted_per_second']:,.1f}" in out
+    assert [said for said in ("cargo tank", "171.8:1", "a barge") if said in out] == []
+    # The tokens are counted on the CPU; every later server holds the fitted context.
+    counting, *probes = commands
+    assert counting[counting.index("-ngl") + 1] == "0"
+    assert {probe[probe.index("-c") + 1] for probe in probes} == {"30720"}
+    assert probes[0][probes[0].index("-ngl") + 1] == "99"
+    assert probes[-1][probes[-1].index("-ngl") + 1] == "37"
+    # Each probe prefills the longest prompt for one token; the last server answers it.
+    bodies = server.bodies("/v1/chat/completions")
+    assert {body["messages"][1]["content"] for body in bodies} == {"Question: two"}
+    assert [body["max_tokens"] for body in bodies][-2:] == [1, 1024]
+    assert {body["max_tokens"] for body in bodies[:-1]} == {1}
+    assert all(process.stopped for process in spawned if process.code is None)
+
+
+def test_fit_downloads_the_model_file_only_when_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    asked: list[bool] = []
+
+    def missing(*pinned: str, offline: bool) -> Path:
+        asked.append(offline)
+        raise WeightsMissing("the model file is not downloaded")
+
+    monkeypatch.setattr(llama, "verified_binary", lambda pin, root: (BINARY, BUILD))
+    monkeypatch.setattr(llama, "verified_file", missing)
+    config = write_config(tmp_path, "fit-local", "closed_book")
+    assert llama.main(["fit", "--config", str(config)]) == 1
+    assert llama.main(["fit", "--config", str(config), "--download"]) == 1
+    assert asked == [True, False]
+    assert "not downloaded" in capsys.readouterr().out
