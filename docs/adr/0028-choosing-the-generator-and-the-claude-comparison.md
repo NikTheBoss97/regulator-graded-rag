@@ -252,6 +252,19 @@ It assumes:
   assumed and the estimate grows past what the budget allows, the comparison's scope
   returns to the owner before any full batch.
 
+## Amendments
+
+- 2026-12-16: **A run's day is the day it starts.** A batch can run for up to a day,
+  and the laptop may close meanwhile. A stopped Claude run therefore resumes with the
+  batch prices and the stated cutoff its run file recorded when it started, and does
+  not read `eval/claude-models.toml` again: the refusal of a file not checked that day
+  applies when a run starts. Checking the file again would be an edit to a tracked
+  file, which a resume refuses, since a resumed run keeps its commit. A resumed Claude
+  run is not refused for a changed machine either, because Anthropic's servers write
+  its answers and it times no question; a local model's run still is. The review of
+  the pilot's branch found that the two rules left a batch stopped overnight with no
+  way to be recorded, and the owner chose this reading (2026-12-16).
+
 ## References
 
 - Claude documentation, [Batch processing](https://platform.claude.com/docs/en/build-with-claude/batch-processing), [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Pricing](https://platform.claude.com/docs/en/about-claude/pricing) and [Models overview](https://platform.claude.com/docs/en/models/overview) (Claude Docs).

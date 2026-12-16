@@ -126,6 +126,28 @@ def load_models(path: Path, today: date) -> dict[str, Facts]:
     return facts
 
 
+def recorded_facts(folder: Path) -> Facts:
+    """The model's facts a Claude run recorded when it started. A resumed run keeps
+    them, so a batch sent one day is priced the same when it is fetched on another: a
+    run's day is the day it starts (ADR-0028's amendment of 2026-12-16)."""
+    run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    try:
+        prices, cutoff = run["identity"]["batch_prices"], run["cutoff"]
+        return Facts(
+            input=prices["input"],
+            output=prices["output"],
+            up_to=prices["up_to"],
+            cutoff=cutoff["date"],
+            prices_source=prices["source"],
+            cutoff_source=cutoff["source"],
+        )
+    except (KeyError, TypeError) as err:
+        raise ConfigError(
+            f"{folder.as_posix()} records no batch prices: a Claude config resumes only"
+            " a Claude run"
+        ) from err
+
+
 def request(custom_id: str, prompt: Prompt, claude: Claude) -> dict[str, Any]:
     """One prompt's batch request. It states every setting, defaults included, so a
     changed default cannot change a run, and nothing else: a fallback would answer with
