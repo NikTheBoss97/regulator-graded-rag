@@ -1,0 +1,17 @@
+# Author: Nicola Antonello
+# The llama.cpp build every local generator runs (ADR-0026): the official Windows build
+# for CUDA 12.4, pinned by its tag and commit, and each of its two zips, the server and
+# its CUDA runtime, by the size and SHA-256 digest GitHub publishes for it. They come
+# from https://github.com/ggml-org/llama.cpp/releases/tag/b13171.
+tag = "b13171"
+commit = "88405c1afe4557e6e90e078650d94d61a3a568aa"
+
+[[assets]]
+name = "llama-b13171-bin-win-cuda-12.4-x64.zip"
+size = 377856069
+sha256 = "eeb76673d161f9711eccc069628d922ed2e21447f9204908a8b51c48bf07207b"
+
+[[assets]]
+name = "cudart-llama-bin-win-cuda-12.4-x64.zip"
+size = 391443627
+sha256 = "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"
