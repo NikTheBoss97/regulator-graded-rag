@@ -14,6 +14,11 @@ requires = ["uv_build>=0.12.17,<0.13.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
+# Claude's official SDK, for its Batch API (ADR-0028). CI never installs this group, and
+# no module imports the SDK when it loads.
+claude = [
+    "anthropic==2.18.0",
+]
 dev = [
     "bm25s==0.3.16",
     "mypy==2.4.1",
@@ -53,10 +58,17 @@ files = ["src", "tests", "tools"]
 explicit_package_bases = true
 mypy_path = ["src"]
 
-# The models group is not installed in CI, so its packages may be missing there; where
-# they are installed, mypy does not follow them either, so both machines check alike.
+# The models and claude groups are not installed in CI, so their packages may be missing
+# there; where they are installed, mypy does not follow them either, so both machines
+# check alike.
 [[tool.mypy.overrides]]
-module = ["huggingface_hub.*", "sentence_transformers.*", "torch.*", "transformers.*"]
+module = [
+    "anthropic.*",
+    "huggingface_hub.*",
+    "sentence_transformers.*",
+    "torch.*",
+    "transformers.*",
+]
 ignore_missing_imports = true
 follow_imports = "skip"
 
