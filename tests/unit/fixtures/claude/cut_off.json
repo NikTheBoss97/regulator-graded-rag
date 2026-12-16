@@ -1,0 +1,28 @@
+{
+  "custom_id": "99-0001-Q1",
+  "result": {
+    "type": "succeeded",
+    "message": {
+      "id": "msg_fixture_cut_off",
+      "type": "message",
+      "role": "assistant",
+      "model": "claude-haiku-5-5",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"quotes\": [{\"passage_id\": \"171.8:1\", \"text\": \"a packaging, other than"
+        }
+      ],
+      "stop_reason": "max_tokens",
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 1234,
+        "output_tokens": 2048,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "service_tier": "batch"
+      }
+    }
+  }
+}

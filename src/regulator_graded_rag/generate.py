@@ -2,8 +2,9 @@
 """Answer a gold split with a generation config into a run record (ADR-0012, ADR-0023).
 
 Usage: python -m regulator_graded_rag.generate --split {dev,heldout} --config PATH
-[--gold PATH] [--resume NAME] [--runs DIR] [--heldout-by-owner], from the repository
-root, with DATABASE_URL set as in .env.example when the config's mode gives passages.
+[--gold PATH] [--resume NAME] [--runs DIR] [--cap USD | --estimate]
+[--heldout-by-owner], from the repository root, with DATABASE_URL set as in
+.env.example when the config's mode gives passages.
 
 The command reads the gold items and the config, takes the sample a config names, and
 builds every prompt before the first question, so a prompt that cannot be built stops
@@ -13,34 +14,60 @@ run (see grading). A run stopped midway resumes with --resume and the settings i
 started with. Held-out runs are started by the owner only, and read only the frozen
 items (ADR-0014). Exit code 0 when the run is complete and scored, 1 when it cannot
 run, and 2 for a held-out run without the owner's flag.
+
+A Claude config answers through the Batch API (see claude_batch), with the claude
+dependency group installed and the credentials the SDK finds, under the hard cap
+--cap gives in USD. Its worst case assumes the pilot's tokens per character until a
+complete dev run of the model in that mode has measured them. --estimate prints the
+worst case and the money spent so far, and sends nothing.
 """
 
 import argparse
 import time
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+from regulator_graded_rag.claude_batch import (
+    MODELS,
+    OVERHEAD,
+    PILOT_RATIO,
+    BatchError,
+    Facts,
+    NoMeasurement,
+    SdkBatches,
+    load_models,
+    may_send,
+    measured_ratio,
+    reply_of,
+    request,
+    run_batches,
+    worst_case_usd,
+)
 from regulator_graded_rag.configs import ConfigError
 from regulator_graded_rag.contexts import Context, Contexts, source_hits
 from regulator_graded_rag.db import connect, database_url
 from regulator_graded_rag.generation import (
     Generator,
     generation_header,
+    open_run,
+    record_answers,
     run_generation,
     sample_items,
 )
 from regulator_graded_rag.generation_configs import (
+    Claude,
     GenerationConfig,
-    Llama,
     generation_config,
 )
 from regulator_graded_rag.gold import Item, gold_version, load_items
 from regulator_graded_rag.grading import score_generation
 from regulator_graded_rag.manifest import DEFAULT_MANIFEST, load_manifest
 from regulator_graded_rag.prompts import Prompt, PromptError, build_prompt
+from regulator_graded_rag.records import spent_usd
 from regulator_graded_rag.runs import (
     FROZEN,
     GOLD,
@@ -89,12 +116,68 @@ def _asks(
 
 
 def _generator(config: GenerationConfig) -> AbstractContextManager[Generator]:
-    """The config's generator, started for the run and stopped after it."""
-    kind = "llama" if isinstance(config.generator, Llama) else "claude"
+    """The config's local generator, started for the run and stopped after it."""
     raise ConfigError(
-        f"{config.name} answers with a {kind} generator, which this command cannot"
+        f"{config.name} answers with a llama generator, which this command cannot"
         " start yet"
     )
+
+
+@dataclass(frozen=True)
+class _Batch:
+    """A Claude run's requests, the model's facts, and the tokens per character its
+    worst case assumes, with where that ratio comes from."""
+
+    claude: Claude
+    facts: Facts
+    ratio: float
+    basis: str
+    requests: list[dict[str, Any]]
+    chars: dict[str, int]
+
+    def worst(self, batch: Sequence[Mapping[str, Any]]) -> float:
+        chars = [self.chars[str(each["custom_id"])] for each in batch]
+        return worst_case_usd(
+            chars, self.claude.max_tokens, self.facts, self.ratio, OVERHEAD
+        )
+
+    def identity(self) -> dict[str, object]:
+        """The model the run asks for and the batch prices it pays; a resumed run
+        keeps both."""
+        prices = {
+            "input": self.facts.input,
+            "output": self.facts.output,
+            "up_to": self.facts.up_to,
+            "source": self.facts.prices_source,
+        }
+        return {"model": self.claude.model, "batch_prices": prices}
+
+
+def _batch(
+    claude: Claude, mode: str, asks: Sequence[tuple[Item, Prompt, Context]], runs: Path
+) -> _Batch:
+    """What a Claude run sends, with the model's facts as checked today."""
+    models = load_models(MODELS, date.today())
+    if claude.model not in models:
+        raise ConfigError(f"{MODELS.as_posix()} holds no facts for {claude.model}")
+    folders = [path.parent for path in sorted(runs.glob("*/run.json"))]
+    try:
+        ratio, basis = measured_ratio(folders, claude.model, mode), "measured"
+    except NoMeasurement:
+        ratio, basis = PILOT_RATIO, "the pilot's assumption"
+    return _Batch(
+        claude,
+        models[claude.model],
+        ratio,
+        basis,
+        [request(item.id, prompt, claude) for item, prompt, _ in asks],
+        {item.id: prompt.chars for item, prompt, _ in asks},
+    )
+
+
+def _clock(start: float) -> str:
+    elapsed = int(time.monotonic() - start)
+    return f"{elapsed // 3600:02}:{elapsed // 60 % 60:02}:{elapsed % 60:02}"
 
 
 def _number(value: float | None) -> str:
@@ -135,6 +218,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--resume", metavar="NAME", help="resume the stopped run NAME")
     parser.add_argument("--runs", type=Path, default=RUNS)
+    money = parser.add_mutually_exclusive_group()
+    money.add_argument(
+        "--cap",
+        type=float,
+        metavar="USD",
+        help="a Claude run's hard cap on the money spent so far, pending batches at"
+        " their worst case included, plus the run's own worst case (ADR-0028)",
+    )
+    money.add_argument(
+        "--estimate",
+        action="store_true",
+        help="print a Claude config's worst case and the money spent so far, and send"
+        " nothing",
+    )
     parser.add_argument(
         "--heldout-by-owner",
         action="store_true",
@@ -174,8 +271,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.resume and not (runs / args.resume / "run.json").exists():
         print(f"there is no run {args.resume} in {runs.as_posix()} to resume")
         return 1
+    batch: _Batch | None = None
     try:
         config = generation_config(args.config, runs, Path("."))
+        claude = config.generator if isinstance(config.generator, Claude) else None
+        if claude is None and (args.estimate or args.cap is not None):
+            raise ConfigError(
+                f"{config.name} answers with a local model: --cap and --estimate are"
+                " for Claude configs"
+            )
         if config.tuned is not None:
             raise ConfigError(
                 f"{config.name} is assembled from its source runs, which this command"
@@ -190,22 +294,51 @@ def main(argv: Sequence[str] | None = None) -> int:
         corpus_version = str(load_manifest(DEFAULT_MANIFEST).version)
         version = gold_version(gold)
         asks = _asks(config, items, args.split, corpus_version, runs, version)
+        if claude is not None:
+            batch = _batch(claude, config.mode, asks, runs)
     except (OSError, RuntimeError, ValueError) as err:
         print(err)
         return 1
+    if batch is not None:
+        spent, worst = spent_usd(runs), batch.worst(batch.requests)
+        if args.estimate:
+            print(
+                f"{config.name}: {len(batch.requests)} requests, worst case"
+                f" ${worst:.4f}, each prompt at {batch.ratio:.3g} tokens per character"
+                f" ({batch.basis}) plus {OVERHEAD:,} and each answer at its"
+                f" {batch.claude.max_tokens:,} output tokens; spent so far"
+                f" ${spent:.4f}, pending batches at their worst case included"
+            )
+            return 0
+        if args.cap is None:
+            print(
+                f"{config.name} answers through the Batch API: give it a hard cap with"
+                " --cap USD (ADR-0028)"
+            )
+            return 1
+        # A resumed run's batches already count in the money spent.
+        if not args.resume and not may_send(spent, worst, args.cap):
+            print(
+                f"the money spent so far, ${spent:.4f}, and the run's worst case,"
+                f" ${worst:.4f}, would pass the cap of ${args.cap:.4f}"
+            )
+            return 1
     existing = [path.name for path in runs.iterdir()] if runs.is_dir() else []
     name = args.resume or run_name(date.today(), config.name, args.split, existing)
     folder = runs / name
     start = time.monotonic()
 
     def show(number: int, total: int, item_id: str) -> None:
-        elapsed = int(time.monotonic() - start)
-        clock = f"{elapsed // 3600:02}:{elapsed // 60 % 60:02}:{elapsed % 60:02}"
-        print(f"[{number}/{total} {clock}] {item_id}", flush=True)
+        print(f"[{number}/{total} {_clock(start)}] {item_id}", flush=True)
+
+    def say(message: str) -> None:
+        print(f"[{_clock(start)}] {message}", flush=True)
 
     print(f"run {folder.as_posix()}")
     try:
-        with _generator(config) as generator:
+        if batch is not None:
+            batches = SdkBatches()
+            facts = batch.facts
             head = generation_header(
                 config,
                 gold,
@@ -214,10 +347,43 @@ def main(argv: Sequence[str] | None = None) -> int:
                 corpus_version,
                 runs,
                 Path("."),
-                identity=generator.identity(),
+                identity=batch.identity(),
+                cutoff={"date": facts.cutoff, "source": facts.cutoff_source},
             )
-            run_generation(generator, asks, folder, head, planted=None, progress=show)
-    except (RunExists, ResumeMismatch, ConfigError) as err:
+            open_run(folder, head)
+            results = run_batches(
+                batches,
+                batch.requests,
+                folder,
+                facts=facts,
+                worst_of=batch.worst,
+                spent_of=lambda: spent_usd(runs),
+                cap=args.cap,
+                progress=say,
+            )
+            record_answers(
+                lambda item, prompt: reply_of(results[item.id], facts),
+                asks,
+                folder,
+                planted=None,
+                progress=show,
+            )
+        else:
+            with _generator(config) as generator:
+                head = generation_header(
+                    config,
+                    gold,
+                    items,
+                    args.split,
+                    corpus_version,
+                    runs,
+                    Path("."),
+                    identity=generator.identity(),
+                )
+                run_generation(
+                    generator, asks, folder, head, planted=None, progress=show
+                )
+    except (RunExists, ResumeMismatch, ConfigError, BatchError) as err:
         print(err)
         return 1
     print(_table(score_generation(folder, items, version)))

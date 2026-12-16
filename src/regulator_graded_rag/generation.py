@@ -195,13 +195,15 @@ def sample_items(items: Sequence[Item], size: int, seed: str) -> list[Item]:
     return [item for item in items if item.id in picked]
 
 
-def _cutoff(config: GenerationConfig) -> dict[str, str]:
+def _cutoff(config: GenerationConfig, cutoff: dict[str, str] | None) -> dict[str, str]:
     """The model's stated training cutoff, as a year and month, and where it is
-    stated; the date is empty when no source states one."""
+    stated; the date is empty when no source states one. A Claude model's comes from
+    the models file, so the caller gives it."""
+    if cutoff is not None:
+        return cutoff
     if not isinstance(config.generator, Llama):
         raise ConfigError(
-            f"{config.path}: a Claude model's cutoff comes from the models file, which"
-            " this command does not read yet"
+            f"{config.path}: a Claude model's cutoff comes from the models file"
         )
     return {"date": config.generator.cutoff, "source": config.generator.cutoff_source}
 
@@ -231,6 +233,7 @@ def generation_header(
     repo: Path,
     *,
     identity: dict[str, object],
+    cutoff: dict[str, str] | None = None,
 ) -> dict[str, object]:
     """The run file's fields that are known before the first question: the whole
     config, the generator's identity, the prompt's version, the model's stated cutoff,
@@ -262,7 +265,7 @@ def generation_header(
         "config": {"path": config.path, "sha256": config.sha256, "text": config.text},
         "identity": identity,
         "prompt_version": prompt_version(),
-        "cutoff": _cutoff(config),
+        "cutoff": _cutoff(config, cutoff),
         "passages": passages,
         "sample": sample,
         "split": split,
@@ -291,18 +294,9 @@ def _resumed(run: dict[str, Any], key: str) -> Any:
     return value
 
 
-def run_generation(
-    generator: Generator,
-    asks: Sequence[tuple[Item, Prompt, Context]],
-    folder: Path,
-    head: dict[str, object],
-    *,
-    planted: str | None,
-    progress: Callable[[int, int, str], None] | None = None,
-) -> None:
-    """Answer every item not yet saved in the folder, saving each line as it finishes,
-    then complete the run file with the seconds and tokens of every question. progress
-    hears each question's number, the number of items and its ID before it is asked."""
+def open_run(folder: Path, head: dict[str, object]) -> None:
+    """Start the run file, or check that a stopped run resumes with what it started
+    with. A complete run never runs again."""
     run_file = folder / "run.json"
     run: dict[str, Any]
     if run_file.exists():
@@ -321,6 +315,41 @@ def run_generation(
         folder.mkdir(parents=True, exist_ok=True)
         run = {**head, "status": "running"}
     records.write_json(run_file, run)
+
+
+def run_generation(
+    generator: Generator,
+    asks: Sequence[tuple[Item, Prompt, Context]],
+    folder: Path,
+    head: dict[str, object],
+    *,
+    planted: str | None,
+    progress: Callable[[int, int, str], None] | None = None,
+) -> None:
+    """Open the run, then answer every item not yet saved in it (see record_answers)."""
+    open_run(folder, head)
+    record_answers(
+        lambda item, prompt: generator.answer(prompt),
+        asks,
+        folder,
+        planted=planted,
+        progress=progress,
+    )
+
+
+def record_answers(
+    answer: Callable[[Item, Prompt], Reply],
+    asks: Sequence[tuple[Item, Prompt, Context]],
+    folder: Path,
+    *,
+    planted: str | None,
+    progress: Callable[[int, int, str], None] | None = None,
+) -> None:
+    """Answer every item not yet saved in the open run's folder, saving each line as it
+    finishes, then complete the run file, as it then stands, with the seconds and
+    tokens of every question. progress hears each question's number, the number of
+    items and its ID before it is asked."""
+    run_file = folder / "run.json"
     questions = folder / "questions.jsonl"
     saved = records.saved_lines(questions)
     done = {line["id"] for line in saved}
@@ -330,7 +359,7 @@ def run_generation(
                 continue
             if progress is not None:
                 progress(number, len(asks), item.id)
-            reply = generator.answer(prompt)
+            reply = answer(item, prompt)
             line = question_line(item, prompt, context, reply, planted=planted)
             # ASCII JSON escapes a line separator inside a reply, so scoring, which
             # splits the file with splitlines(), finds exactly one line per question.
@@ -338,6 +367,8 @@ def run_generation(
             out.flush()
             saved.append(line)
     times = [float(line["seconds"]) for line in saved if line["seconds"] is not None]
+    # Read again: a batch run writes its money into the file once the run is open.
+    run = json.loads(run_file.read_text(encoding="utf-8"))
     run |= {
         "status": "complete",
         "finished": records.now(),

@@ -1,0 +1,14 @@
+{
+  "custom_id": "99-0001-Q1",
+  "result": {
+    "type": "errored",
+    "error": {
+      "type": "error",
+      "error": {
+        "type": "api_error",
+        "message": "Internal server error"
+      },
+      "request_id": "req_fixture_errored"
+    }
+  }
+}
