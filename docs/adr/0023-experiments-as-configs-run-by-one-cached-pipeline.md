@@ -109,6 +109,13 @@ computes deterministically, as BM25 does; a GPU's kernels may differ in the last
   on, with torch's and CUDA's versions, as a dense stage's does, besides the first
   stage's key and the code. A cached entry naming other passages than the first stage
   now returns is refused.
+- 2026-12-16: BM25 now adds each passage's terms in lexeme order, so that ties break in
+  corpus order whatever the plan (ADR-0005). `bm25.toml` still gives the baseline run's
+  passages in the same order for every dev question, but 513 of its 12,500 scores now
+  differ from the run's in their last bits, by at most three units in the last place.
+  Every retrieval metric reads only the order, so the baseline still needs no rerun.
+  The test checks the passage IDs and their order exactly, and the scores to a relative
+  1e-12.
 
 ## References
 
