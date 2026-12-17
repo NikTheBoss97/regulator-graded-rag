@@ -140,6 +140,28 @@ repeating the passages' words, which copying a quote needs.
   `/completion`; reasoning followed by schema-valid JSON, read in llama.cpp's code but
   not run; and Gemma 4's thinking under the cap.
 
+## Amendments
+
+- 2026-12-17: **The fit command, not a smoke test, finds a config's context and
+  layers.** `python -m regulator_graded_rag.llama fit --config <config>` counts every
+  dev prompt's tokens with the server's tokenizer on a server with no layer on the GPU,
+  sets the context to the longest prompt plus the output limit, rounded up to whole
+  blocks of 1,024 tokens, and then finds the most GPU layers that prefill that prompt,
+  trying every layer first. The config pins both numbers. For the baseline, the longest
+  dev prompt (23-0026-Q1, 32,488 tokens) gives a context of 33,792, and all 99 layers
+  fit.
+- 2026-12-17: **What the smoke test and the baseline verified.** On the pinned build,
+  Qwen3.5-4B's replies from the chat endpoint carry log-probabilities while the schema
+  is on (all 250 of the baseline's), and a reply that reasons under a budget still gives
+  schema-valid JSON after its thought. Gemma 4's thinking under the cap is still
+  unverified.
+- 2026-12-17: **The five log-probabilities at the verdict are the model's, from before
+  the schema's grammar.** Tokens the schema forbids at that position appear among them:
+  in the baseline's 249 replies that hold a verdict, "covered" 165 times, "Yes" 60 and
+  "maybe" 40. A measure of how sure a model was of its verdict therefore renormalizes
+  over the first tokens the schema allows there, yes, no and not, which were among the
+  five in all 249.
+
 ## References
 
 - llama.cpp, [server README at release b13171](https://github.com/ggml-org/llama.cpp/blob/b13171/tools/server/README.md) and [release b13171](https://github.com/ggml-org/llama.cpp/releases/tag/b13171) (GitHub).
