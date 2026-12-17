@@ -467,6 +467,16 @@ def test_props_naming_another_model_is_refused(tmp_path: Path) -> None:
     assert process.stopped
 
 
+def test_props_naming_the_same_file_in_another_folder_is_refused(
+    tmp_path: Path,
+) -> None:
+    # A GGUF file's name repeats across revisions and publishers, so /props must name
+    # the verified file's whole path, not only its name.
+    elsewhere = MODEL.parent.parent / ("1" * 40) / MODEL.name
+    with pytest.raises(WrongModel), started(tmp_path, Server(ready(elsewhere))):
+        pytest.fail("the run went on with another copy of the model")
+
+
 def test_a_server_that_stops_while_loading_is_refused(tmp_path: Path) -> None:
     log = tmp_path / "logs" / "server.log"
     server = LlamaServer(
@@ -610,6 +620,19 @@ def test_the_verdict_token_is_found_by_its_bytes() -> None:
     thought = [token(b'I answer "verdict": "'), token(b"yes", "yes"), token(b'".')]
     found = verdict_logprobs(raw, [*thought, *content])
     assert found is not None and found[0]["token"] == "no"
+
+
+def test_a_verdict_drafted_in_the_thought_is_read_at_the_reply() -> None:
+    # A reasoning model may write its reply out word for word in its thought first; the
+    # log-probabilities come from the reply, the last copy, not from the draft.
+    raw = '{"quotes": [], "explanation": "It is.", "verdict": "yes"}'
+    pieces = re.findall(rb"\w+|\W", raw.encode("utf-8"))
+    draft = [token(b"I will write "), *map(token, pieces), token(b"</think>")]
+    reply = [token(piece, "yes" if piece == b"yes" else "") for piece in pieces]
+    assert verdict_logprobs(raw, [*draft, *reply]) == [
+        {"token": "yes", "logprob": -0.2},
+        {"token": "maybe", "logprob": -1.8},
+    ]
 
 
 def test_missing_logprobs_are_recorded_as_none(tmp_path: Path) -> None:
