@@ -68,6 +68,10 @@ compliance or legal advice.
 | [2026-11-28-rerank-minilm-bm25-dev-1](eval/runs/2026-11-28-rerank-minilm-bm25-dev-1/) | rerank-minilm-bm25 | [rerank-minilm-bm25.toml](eval/configs/rerank-minilm-bm25.toml) | 0.672 | 0.257 | 0.583 | 0.752 | 0.856 | 0.566 | 0.549 | 0.165 |
 | [2026-11-28-rerank-qwen3-bm25-dev-1](eval/runs/2026-11-28-rerank-qwen3-bm25-dev-1/) | rerank-qwen3-bm25 | [rerank-qwen3-bm25.toml](eval/configs/rerank-qwen3-bm25.toml) | 0.773 | 0.342 | 0.678 | 0.825 | 0.856 | 0.680 | 0.652 | 5.996 |
 | [2026-12-01-rerank-qwen3-bm25-dev-1](eval/runs/2026-12-01-rerank-qwen3-bm25-dev-1/) | rerank-qwen3-bm25 | [rerank-qwen3-bm25.toml](eval/configs/rerank-qwen3-bm25.toml) | 0.773 | 0.342 | 0.678 | 0.825 | 0.856 | 0.680 | 0.652 | 5.543 |
+
+| Run | Generator | Mode | Passages | Supported verdict | Verdict accuracy | Raw accuracy | Decline rate | False-answer rate | Citation precision | Citation recall | Format failures | Refusals | Median seconds | Cost (USD) |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| [2026-12-17-oracle-qwen3.5-4b-dev-1](eval/runs/2026-12-17-oracle-qwen3.5-4b-dev-1/) | oracle-qwen3.5-4b | oracle | cited sections; unanswerable: top 10 of rerank-bge-m3-bm25 | 0.224 | 0.224 | 0.238 | 0.626 | 0.083 | 1.000 | 0.811 | 1 | 0 | 6.809 | 0.00 |
 <!-- results:end -->
 
 `uv run python -m regulator_graded_rag.report` writes this table from the committed run
